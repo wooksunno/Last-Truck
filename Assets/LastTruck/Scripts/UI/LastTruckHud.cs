@@ -32,6 +32,12 @@ namespace LastTruck
         /// <summary>HUD가 쓰는 글꼴 정의 (다른 UI Toolkit 화면도 같은 글꼴을 쓴다). 준비 전이면 null.</summary>
         public static StyleFontDefinition? SharedFont => IsReady ? _instance._fontDef : (StyleFontDefinition?)null;
 
+        /// <summary>화면 위 낮/밤 시계 판 (튜토리얼이 강조할 때 쓴다).</summary>
+        public static VisualElement Badge => IsReady ? _instance._badge : null;
+
+        /// <summary>무전 자막이 떠 있는가 (튜토리얼이 무전과 겹치지 않게 기다린다).</summary>
+        public static bool RadioBusy => IsReady && _instance._mission != null && _instance._mission.RadioBusy;
+
         private bool _built;
         private LastTruckUiSkin _skin;
         private FontAsset _sdfFont;
@@ -425,7 +431,7 @@ namespace LastTruck
             _keyHints.Add(MakeKeyHint("공격 / 사용", "클릭"));
             _keyHints.Add(MakeKeyHint("트럭 거점", "Tab"));
             _keyHints.Add(MakeKeyHint("배낭", "B"));
-            _keyHints.Add(MakeKeyHint("미니맵 표시", "M"));
+            _keyHints.Add(MakeKeyHint("지도", "M"));
             _keyHints.Add(MakeKeyHint("임무 확인", "J"));
             _keyHints.Add(MakeKeyHint("생존 임무", "K"));
             // HUD는 메뉴에서 한 번 만들어지므로(그때는 아직 오프라인) 부활 안내는 항상 만들어 두고, 멀티플레이일 때만 보인다 (UpdateKeyHints)

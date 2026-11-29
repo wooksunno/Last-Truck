@@ -944,7 +944,7 @@ namespace LastTruck
 
         private VisualElement MakeTab(Tab t)
         {
-            var b = new Button(() => t.onClick?.Invoke()) { text = "" };
+            var b = new Button(() => t.onClick?.Invoke()) { text = "", name = "tw-tab-" + t.label };   // 이름: 튜토리얼이 탭을 찾아 강조할 때 쓴다
             b.AddToClassList("tw-tab");
             if (t.selected) b.AddToClassList("tw-tab--on");
             if (t.locked) b.AddToClassList("tw-tab--locked");

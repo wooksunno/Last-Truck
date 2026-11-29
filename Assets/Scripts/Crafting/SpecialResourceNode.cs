@@ -137,6 +137,8 @@ namespace CraftingSystem
 
         public bool IsDepleted => _depleted;
         public ItemData Item => item;
+        /// <summary>캐는 데 필요한 곡괭이 등급 (튜토리얼이 "이 광석엔 어떤 곡괭이"를 알려 줄 때 쓴다).</summary>
+        public int RequiredTier => requiredTier;
         public int Amount => EffectiveAmount;
 
         // ───── 깊이 보너스: 광물은 깊은 곳에 있을수록 한 번에 더 많이 나온다 ─────

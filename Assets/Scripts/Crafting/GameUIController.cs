@@ -115,7 +115,7 @@ private int _withdrawMax;
 
         /// <summary>게임 입력을 막아야 하는 창이 열려 있는가: 이 컨트롤러의 창(트럭 창 등) 또는 ESC 설정 메뉴.
         /// 다른 스크립트(공격/채집/이동 등)는 이것만 보면 된다.</summary>
-        public bool IsPopupOpen => IsOwnPopupOpen || LastTruck.SettingsMenu.IsOpen;
+        public bool IsPopupOpen => IsOwnPopupOpen || LastTruck.SettingsMenu.IsOpen || LastTruck.TutorialDirector.IsBlockingInput || LastTruck.WorldMapView.IsBlockingInput;
         /// <summary>이 컨트롤러가 띄운 창(트럭 창/시설/파우치 등)이 열려 있는가 (설정 메뉴 제외).</summary>
         public bool IsOwnPopupOpen => _popupRoot != null && _popupRoot.activeSelf;
         /// <summary>가죽 파우치 배낭 창이 열려 있는가.</summary>

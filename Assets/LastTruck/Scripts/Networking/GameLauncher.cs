@@ -250,6 +250,7 @@ namespace LastTruck.Networking
                     [LobbyRules.PropHasPassword] = isPrivate ? 1 : 0,
                     [LobbyRules.PropVersion] = SessionTicket.GameVersion,
                     [LobbyRules.PropInGame] = 0,
+                    [LobbyRules.PropSeed] = 0,   // 처음부터 만들어 둬야 게임 시작 때 시드로 바꿀 수 있다 (없는 키는 갱신이 거부된다)
                 },
                 ConnectionToken = SessionTicket.Build(password),
                 SceneManager = _runner.GetComponent<NetworkSceneManagerDefault>(),

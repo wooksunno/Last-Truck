@@ -35,6 +35,7 @@ description: Last Truck 맵(MiningMapTest 씬)을 넓히거나 고치거나 채�
   - 칸 중심 u = (열*32+16)/256, v = 1 - (행*32 + 2 + 밝기*27)/256.
   - 쓰는 줄: 1행(연두→짙은 녹색, 초원/늪), 0행(흰색→검정, 고원 회색), 3행(사막 모래), 4행 7열(시작 지역 갈색 흙).
 - 바닥 콜라이더는 태그 **`Ground`** 여야 몬스터가 스폰된다 (`MonsterSpawner`가 Ground 태그 레이캐스트).
+- 카메라를 가리면 반투명해지는 처리(`CameraOcclusionFader`)는 Ground 태그 / 밟고 선 것 / 꼭대기가 허리보다 낮은 것 / 이름에 `Cave_Tube`·`Cave_Wall`·`Cliff`·`Mountain`·`PP_Ground`·`Floor`·`Tile`·`Shell_` 등(`neverFadeNames`)이 든 지형 뼈대는 건드리지 않는다. 동굴 벽·바닥을 직접 만든 메시로 쓰면 이름(또는 부모 묶음 이름)에 이 글자를 넣는다.
 
 ## 배치 도우미 / 후처리 (빌더 끝에 꼭)
 - **채집물**: `GatherablePropInstaller.Install(false)` — 이름으로 판정 (`PP_Tree_*`/`PP_Fir_Tree*`/`PP_Fantasy_Birch*`/`PP_Leafless_Tree*` 나무, `PP_Rock_*` 돌(12m 이하), `PP_Grass_0x` 일부 약초(4.5%) 나머지 들풀, `PP_Grass_Single` 들풀, `PP_Cactus`). `PP_Rock_Plateau/Veins/Gem`, `PP_Tree_Root`는 제외. 확실한 약초/독약초는 직접 `GatherTrigger`(layer 4, 트리거) + `GatherableProp.Configure`를 단다.
@@ -51,7 +52,13 @@ description: Last Truck 맵(MiningMapTest 씬)을 넓히거나 고치거나 채�
 ## 내비메시 ⚠️
 - **`Map`의 NavMeshSurface 전체를 다시 굽지 말 것.** 다시 구웠을 때 Unity가 `rasterizeTri`에서 크래시해 저장 안 한 작업을 날렸다 (폐허 도시 지형까지 함께 계산된 것이 원인으로 추정).
 - 확장 땅은 `10_Expansion`에 따로 붙인 NavMeshSurface로 굽는다 (`Map: Bake Expansion NavMesh`, 결과 `Assets/Scenes/MiningMapAssets/Expansion/NavMesh-Expansion.asset`) + 통로에 폭 70m `NavMeshLink`.
+- 사막 + 채석장은 `Map/DesertQuarryNav`에 따로 굽는다 (`Map: Bake Desert+Quarry NavMesh`, `Assets/Editor/MapBuilders/DesertQuarryNavMesh.cs`, 범위 x -640~600 / z 590~1065 / y -58~115, 약 4초). 숲 광산 → 사막 터널 출구(-356, 592)에 폭 40m 링크. 채석장 구덩이 나무 경사로(`09_Quarry/Ramps`, 서쪽 5개·동쪽 6개)는 판자 이음매 턱에서 내비메시가 끊겨서, 굽기 끝에 `BuildRampLinks`가 끊긴 구간에만 짧은 링크를 깐다(경사로만 다시: `Map: Rebuild Quarry Ramp Links`). 경사로 전체를 긴 링크 하나로 이으면 좀비가 판자 위로 1m씩 떠서 걷는다.
+- 먼 거리 길 검사(`NavMesh.CalculatePath`)는 탐색 한도에 걸려 이어져 있어도 PathPartial이 나온다 → 연결 확인은 가까운 구간끼리 나눠서 하고, 시작점은 지붕(`RoundShell` 등)이 아닌 바닥 높이로 잡는다.
 - 새 구역을 또 만들면 같은 방식(그 구역만 따로 굽기 + 경계에 링크)으로 하고, **굽기 전에 씬 저장**.
+
+## 지도(M) 바탕 그림
+- 맵을 고치거나 넓힌 뒤에는 메뉴 `Tools/Last Truck/Map: Bake World Map Image`를 다시 실행한다 (결과 `Assets/Resources/UI/WorldMap/WorldMap.png`). 범위는 `LastTruck.WorldMapData.Min/Max` (x -880~1400, z -580~1260) — 맵이 이 밖으로 커지면 두 값을 늘리고 다시 굽는다.
+- 새 구역 이름은 `WorldMapData.FixedPlaces`에 넣거나, 동굴처럼 생성 위치가 바뀌는 곳은 `ZoneMarker`를 달면 지도에 자동으로 뜬다.
 
 ## 확인
 1. 위에서 본 지도(직교 카메라, y 800)로 구역·경계·빈틈 확인.

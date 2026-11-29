@@ -49,7 +49,7 @@ namespace LastTruck
         private float _speedMultiplier = 1f;
 
         private bool _isCursorUnlocked = false;
-        private bool _mapCursor;   // 미니맵 표시 설정이 커서를 원한다
+        private bool _mapCursor;   // 지도(M)가 커서를 원한다
 
         private bool _isUIOpen = false;
         public bool IsUIOpen
@@ -342,7 +342,7 @@ namespace LastTruck
                 UpdateCursorState();
             }
 
-            // 미니맵 표시 설정(M)이 열려 있는 동안은 칩을 누를 수 있게 커서를 풀어 준다
+            // 지도(M)가 열려 있는 동안은 표시 설정 칩을 누르고 끌 수 있게 커서를 풀어 준다
             bool mapCursor = MinimapView.WantsCursor;
             if (mapCursor != _mapCursor)
             {

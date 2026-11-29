@@ -473,9 +473,11 @@ public class MonsterSpawner : MonoBehaviour
 
         if (Physics.Raycast(rayOrigin, Vector3.down, out RaycastHit hit, raycastMaxDistance))
         {
-            if (hit.collider.CompareTag(groundTag))
+            // 바닥 태그 + 걸을 수 있는 길(NavMesh)이 있어야 한다. 길이 안 구워진 구역(사막/채석장 등)에 나오면 좀비가 제자리에 굳는다
+            if (hit.collider.CompareTag(groundTag) &&
+                UnityEngine.AI.NavMesh.SamplePosition(hit.point, out UnityEngine.AI.NavMeshHit nav, 2.5f, UnityEngine.AI.NavMesh.AllAreas))
             {
-                groundPoint = hit.point;
+                groundPoint = nav.position;
                 return true;
             }
         }

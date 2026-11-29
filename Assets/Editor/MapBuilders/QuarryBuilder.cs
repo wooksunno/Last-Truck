@@ -374,6 +374,7 @@ public static class QuarryBuilder
     static void PlateauTile(Transform parent, GameObject pf, Vector3 pos, float yaw, float scale, int id)
     {
         var inst = (GameObject)PrefabUtility.InstantiatePrefab(pf, parent);
+        inst.tag = "Ground";   // 바닥: 몬스터 스폰 / 카메라 반투명 제외
         inst.transform.position = pos; inst.transform.rotation = Quaternion.Euler(0, yaw, 0); inst.transform.localScale = new Vector3(scale, 1f, scale);
         ApplyMat(inst, _desertMat);
         var mf = inst.GetComponent<MeshFilter>();
@@ -757,6 +758,7 @@ public static class QuarryBuilder
                 string nm = isRoad ? grounds[rng.Next(4)] : (mi == 3 && rng.NextDouble() < 0.6 ? beds[rng.Next(4)] : grounds[rng.Next(4)]);
                 var pf = P(nm) ?? P(grounds[0]);
                 var inst = (GameObject)PrefabUtility.InstantiatePrefab(pf, gBench);
+                if (!nm.Contains("Riverbed")) inst.tag = "Ground";   // 바닥 (강바닥은 물가라 뺀다)
                 inst.transform.position = new Vector3(c.x, LV(l), c.y); inst.transform.rotation = Quaternion.Euler(0, 90f * rng.Next(4), 0); inst.transform.localScale = new Vector3(0.5f, 1f, 0.5f);
                 ApplyMat(inst, isRoad ? _dirt[1] : _dirt[mi]); bench++; if (isRoad) roadTiles++;
             }

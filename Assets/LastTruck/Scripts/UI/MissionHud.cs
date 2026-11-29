@@ -515,7 +515,10 @@ namespace LastTruck
             float dt = Time.unscaledDeltaTime;
             float now = Time.unscaledTime;
             TickCard(gm, dt, now);
-            TickRadio(dt, now);
+            // 튜토리얼 카드가 떠 있는 동안은 무전을 숨기고 멈춘다 (어두운 막 위로 겹쳐 보이지 않게)
+            bool tutorial = LastTruck.TutorialDirector.IsBlockingInput;
+            _radio.style.visibility = tutorial ? Visibility.Hidden : Visibility.Visible;
+            if (!tutorial) TickRadio(dt, now);
         }
 
         /// <summary>생존 임무 카드를 열고 닫는다 (K 키). 닫혀 있는 것이 기본이다.</summary>
@@ -534,6 +537,9 @@ namespace LastTruck
         }
 
         public bool CardOpen { get { return _cardOpen; } }
+
+        /// <summary>무전 자막이 화면에 떠 있는가 (튜토리얼은 무전이 끝난 뒤에 뜬다).</summary>
+        public bool RadioBusy { get { return _rs != RadioState.Hidden; } }
 
         private bool _suppressCard;
 

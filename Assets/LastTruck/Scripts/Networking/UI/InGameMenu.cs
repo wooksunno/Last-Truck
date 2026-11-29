@@ -17,6 +17,8 @@ namespace LastTruck.Networking
         {
             if (!Input.GetKeyDown(KeyCode.Escape)) return;
             if (ChatHud.ConsumedEscape) return; // Esc로 채팅창을 닫았다
+            if (TutorialDirector.IsBlockingInput) return; // Esc는 튜토리얼 카드 건너뛰기
+            if (WorldMapView.IsBlockingInput) return;     // Esc는 지도 닫기
 
             // 설정 메뉴가 열려 있으면 닫기만 한다
             if (SettingsMenu.IsOpen)

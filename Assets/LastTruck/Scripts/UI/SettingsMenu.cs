@@ -200,6 +200,14 @@ namespace LastTruck
             _modeValue = AddSelectorRow("화면 모드", () => StepMode(), () => StepMode());
             _resValue = AddSelectorRow("해상도", () => StepResolution(-1), () => StepResolution(1));
 
+            _panel.Add(SectionLabel("도움말"));
+            var help = new VisualElement();
+            help.style.flexDirection = FlexDirection.Row;
+            help.style.justifyContent = Justify.Center;
+            help.style.marginTop = 6;
+            help.Add(MakeButton("튜토리얼 처음부터 다시 보기", 340, false, ReplayTutorial));
+            _panel.Add(help);
+
             var buttons = new VisualElement();
             buttons.style.flexDirection = FlexDirection.Row;
             buttons.style.justifyContent = Justify.Center;
@@ -348,6 +356,13 @@ namespace LastTruck
             row.Add(value);
             row.Add(MakeButton("▶", 52, false, next));
             return value;
+        }
+
+        /// <summary>튜토리얼을 처음부터 다시 본다: 본 기록을 지우고 설정 메뉴를 닫으면 잠시 뒤 첫 카드부터 다시 뜬다.</summary>
+        private void ReplayTutorial()
+        {
+            TutorialDirector.ResetAll();
+            Close();
         }
 
         private VisualElement MakeButton(string text, float width, bool red, System.Action onClick)

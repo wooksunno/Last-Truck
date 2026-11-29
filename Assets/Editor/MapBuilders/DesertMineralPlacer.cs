@@ -199,6 +199,7 @@ public static class DesertMineralPlacer
                 var g = (GameObject)PrefabUtility.InstantiatePrefab(prefab, parent);
                 Undo.RegisterCreatedObjectUndo(g, "Desert patch");
                 g.name = "GapPatch";
+                g.tag = "Ground";   // 바닥: 몬스터 스폰 / 카메라 반투명 제외
                 g.transform.localScale = new Vector3((x2 - c.x + 2f) / pb.size.x, 1f, (z2 - c.y + 2f) / pb.size.z);   // 0.5m씩 겹치게
                 g.transform.position = new Vector3((c.x + x2 + 1) * 0.5f, topY - topOffset - 0.02f, (c.y + z2 + 1) * 0.5f);
                 if (near != null) foreach (var r in g.GetComponentsInChildren<Renderer>()) r.sharedMaterials = near.sharedMaterials;

@@ -98,6 +98,13 @@ namespace CraftingSystem
                 return;
 
             // ESC 설정 메뉴가 열려 있으면 Esc/Tab/클릭은 설정 메뉴 몫 (트럭 안내도 숨긴다)
+            // 튜토리얼 카드가 떠 있으면 Tab/클릭은 튜토리얼 몫
+            if (LastTruck.TutorialDirector.IsBlockingInput)
+            {
+                if (ui != null) ui.SetTruckHint(false, _truckAnchor);
+                return;
+            }
+
             if (LastTruck.SettingsMenu.IsOpen)
             {
                 if (ui != null) ui.SetTruckHint(false, _truckAnchor);

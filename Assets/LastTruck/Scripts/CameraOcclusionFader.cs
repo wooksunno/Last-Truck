@@ -26,6 +26,12 @@ namespace LastTruck
         [SerializeField] private float maxObstacleSize = 90f;
         [Tooltip("한 물체에 렌더러가 이보다 많으면(지형 통짜 등) 건드리지 않는다")]
         [SerializeField] private int maxRenderersPerObstacle = 12;
+        [Tooltip("이름에 이 글자가 들어간 지형 조각(바닥·동굴 벽·절벽·산)은 태그/레이어를 안 붙였어도 절대 투명하게 하지 않는다 (대소문자 무시)")]
+        [SerializeField] private string[] neverFadeNames =
+        {
+            "Cave_Tube", "Cave_Wall", "Cave_Floor", "Cave_Ceiling", "Cave_Entrance", "Cave_Arch", "Cave_Ground",
+            "Cliff", "Mountain", "PP_Ground", "Meadow", "PP_Lake", "Riverbed", "Plateau", "Terrain", "Floor", "Tile", "Shell_",
+        };
 
         [Header("투명도")]
         [Range(0.05f, 0.9f)]
@@ -136,6 +142,9 @@ namespace LastTruck
                 return;
             dir /= dist;
 
+            Vector3 feet = _target.position;
+            Collider standingOn = GroundUnder(feet);
+
             int n = Physics.SphereCastNonAlloc(origin, probeRadius, dir, _hits, dist - 0.4f, ~0, QueryTriggerInteraction.Ignore);
             for (int i = 0; i < n; i++)
             {
@@ -144,8 +153,21 @@ namespace LastTruck
                     continue;
                 if (col is TerrainCollider || col.CompareTag("Ground") || col.attachedRigidbody != null)
                     continue;
-
+                // 바닥 판정 (Ground 태그를 깜빡한 새 맵 바닥도 투명해지지 않게):
+                //  - 지금 밟고 서 있는 것 / 꼭대기가 허리보다 낮은 것(바닥 타일, 낮은 턱)
+                //  - 위를 향한 면을 발 높이 근처에서 스친 것 (비탈 바닥)
+                if (col == standingOn)
+                    continue;
                 Bounds b = col.bounds;
+                if (b.max.y < feet.y + 1.0f)
+                    continue;
+                RaycastHit h = _hits[i];
+                if (h.distance > 0f && h.normal.y > 0.7f && h.point.y < feet.y + 0.8f)
+                    continue;
+                // 동굴 벽·절벽·산처럼 지형 뼈대인 조각은 투명해지면 바깥 허공이 보이므로 건드리지 않는다
+                if (IsStructural(col))
+                    continue;
+
                 if (b.size.y < minObstacleHeight || b.size.x > maxObstacleSize || b.size.z > maxObstacleSize)
                     continue;
 
@@ -162,6 +184,49 @@ namespace LastTruck
                 }
             }
         }
+
+        private readonly Dictionary<Collider, bool> _structuralCache = new Dictionary<Collider, bool>();
+
+        /// <summary>콜라이더 자신이나 부모 이름에 지형 뼈대 이름(neverFadeNames)이 들어 있는가. 결과는 콜라이더마다 기억한다.</summary>
+        private bool IsStructural(Collider col)
+        {
+            if (_structuralCache.TryGetValue(col, out bool cached))
+                return cached;
+            bool result = false;
+            Transform t = col.transform;
+            for (int depth = 0; t != null && depth < 3 && !result; depth++, t = t.parent)
+            {
+                string name = t.name;
+                foreach (string key in neverFadeNames)
+                {
+                    if (!string.IsNullOrEmpty(key) && name.IndexOf(key, System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        result = true;
+                        break;
+                    }
+                }
+            }
+            if (_structuralCache.Count > 4000) _structuralCache.Clear();
+            _structuralCache[col] = result;
+            return result;
+        }
+
+        /// <summary>발밑에 있는(밟고 서 있는) 콜라이더.</summary>
+        private Collider GroundUnder(Vector3 feet)
+        {
+            int n = Physics.RaycastNonAlloc(feet + Vector3.up * 0.6f, Vector3.down, _groundHits, 3f, ~0, QueryTriggerInteraction.Ignore);
+            Collider best = null;
+            float bestDist = float.MaxValue;
+            for (int i = 0; i < n; i++)
+            {
+                Collider c = _groundHits[i].collider;
+                if (c == null || c.transform.IsChildOf(_target) || c.attachedRigidbody != null) continue;
+                if (_groundHits[i].distance < bestDist) { bestDist = _groundHits[i].distance; best = c; }
+            }
+            return best;
+        }
+
+        private readonly RaycastHit[] _groundHits = new RaycastHit[8];
 
         private Entry GetOrCreate(Renderer r)
         {

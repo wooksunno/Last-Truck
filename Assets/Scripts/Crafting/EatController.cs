@@ -21,6 +21,9 @@ namespace CraftingSystem
             public string verb;             // 안내 문구 동사 (비우면 "먹기"): 붕대는 "사용", 음료는 "마시기"
         }
 
+        /// <summary>왼클릭을 꾹 눌러 먹거나 쓰는 아이템인지 (무기 쪽에서 이 아이템으로는 주먹질하지 않게).</summary>
+        public static bool IsEdible(string itemId) => !string.IsNullOrEmpty(itemId) && Edibles.ContainsKey(itemId);
+
         private static readonly Dictionary<string, Edible> Edibles = new Dictionary<string, Edible>
         {
             // 음식

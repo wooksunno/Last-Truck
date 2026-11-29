@@ -54,6 +54,10 @@ namespace CraftingSystem
         public float ViewRadiusWorld => viewRadiusWorld;
         /// <summary>미니맵 반지름(픽셀).</summary>
         public float PixelRadius => minimapPixelRadius;
+        /// <summary>미니맵이 따라가는 트럭 (지도에서도 쓴다).</summary>
+        public Transform TruckTransform => _truck;
+        /// <summary>미니맵에 올리는 자원 노드/보물상자 목록 (지도에서도 같은 목록을 쓴다).</summary>
+        public IReadOnlyList<Component> TrackedNodes => _trackedNodes;
 
         #endregion
 
@@ -66,7 +70,8 @@ namespace CraftingSystem
             _view = null;
         }
 
-        private const int MaxPropDots = 250;   // 채집 소품 점은 이만큼까지 (숲 한가운데서도 미니맵이 점으로 뒤덮이지 않게)
+        private const int MaxPropDots = 250;
+        private const float SameLevelHeight = 6f;   // 내 발 높이와 이만큼(m) 안쪽으로 차이 나는 자원만 미니맵에 (동굴 속/절벽 위는 지도 M에서)   // 채집 소품 점은 이만큼까지 (숲 한가운데서도 미니맵이 점으로 뒤덮이지 않게)
         private bool _filterDirty;
         private void MarkFilterDirty() => _filterDirty = true;
         private void OnEnable() { MinimapFilter.Changed -= MarkFilterDirty; MinimapFilter.Changed += MarkFilterDirty; }
@@ -132,6 +137,7 @@ namespace CraftingSystem
 
             UpdatePlayerMarker();
             UpdateTruckArrow();
+            if (_view != null) _view.SetWorldView(_player.position, minimapPixelRadius / viewRadiusWorld);   // 가 본 곳 지도 바탕
 
             _refreshTimer -= Time.deltaTime;
             if (_filterDirty) { _filterDirty = false; _refreshTimer = 0f; }   // 표시 설정을 바꾸면 바로 다시 그린다
@@ -225,10 +231,14 @@ private void UpdateTruckArrow()
                     continue;   // 미니맵 표시 설정에서 끈 분류
 
                 Vector3 delta = node.transform.position - _player.position;
+                if (_view != null && Mathf.Abs(delta.y) > SameLevelHeight)
+                    continue;   // 높이가 다른 곳(발밑 동굴, 절벽 위)은 미니맵에 안 보인다
                 delta.y = 0f;
                 float dist = delta.magnitude;
                 if (dist > viewRadiusWorld)
                     continue;
+                if (_view != null && !LastTruck.WorldMapData.IsExplored(node.transform.position))
+                    continue;   // 아직 안 가 본 곳 (지도와 같은 규칙)
 
                 Vector2 uiPos = new Vector2(delta.x, delta.z) * scale;
                 Color c = category == MinimapFilter.Other ? DotColor(node, renderer) : MinimapFilter.Categories[category].color;
@@ -259,10 +269,12 @@ private void UpdateTruckArrow()
                     GatherableProp p = props[i];
                     if (p == null || p.IsDone) continue;
                     Vector3 d = p.transform.position - me;
+                    if (Mathf.Abs(d.y) > SameLevelHeight) continue;
                     d.y = 0f;
                     if (d.sqrMagnitude > r2) continue;
                     int cat = MinimapFilter.CategoryOf(p.ItemId);
                     if (!MinimapFilter.IsOn(cat)) continue;
+                    if (!LastTruck.WorldMapData.IsExplored(p.transform.position)) continue;
                     _view.SetDot(used, new Vector2(d.x, d.z) * scale, MinimapFilter.Categories[cat].color);
                     used++;
                     propDots++;

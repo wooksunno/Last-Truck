@@ -14,7 +14,7 @@ namespace LastTruck
         private const string PanelSettingsPath = "UI/LastTruckHudPanelSettings";
         private const string UssPath = "UI/LastTruckMinimap";
 
-        private VisualElement _frame, _map, _dots, _player, _truckArrow, _truckMarker;
+        private VisualElement _frame, _map, _dots, _player, _truckArrow, _truckMarker, _terrain;
         private readonly List<VisualElement> _dotPool = new List<VisualElement>();
         private readonly Dictionary<int, VisualElement> _markers = new Dictionary<int, VisualElement>();
         private float _radius;
@@ -64,6 +64,23 @@ namespace LastTruck
             _map.style.borderTopLeftRadius = _map.style.borderTopRightRadius = _map.style.borderBottomLeftRadius = _map.style.borderBottomRightRadius = radius;
             _frame.Add(_map);
 
+            // 가 본 곳 지도 바탕 (WorldMapData). 내 위치에 맞춰 SetWorldView가 옮긴다.
+            _terrain = new VisualElement { pickingMode = PickingMode.Ignore };
+            _terrain.style.position = Position.Absolute;
+            var terrainMap = new VisualElement { pickingMode = PickingMode.Ignore };
+            FillParent(terrainMap);
+            Texture2D mapTex = WorldMapData.MapTexture;
+            if (mapTex != null) terrainMap.style.backgroundImage = new StyleBackground(mapTex);
+            terrainMap.style.unityBackgroundScaleMode = ScaleMode.StretchToFill;
+            terrainMap.style.opacity = 0.8f;   // 점이 잘 보이게 살짝 어둡게
+            _terrain.Add(terrainMap);
+            var terrainFog = new VisualElement { pickingMode = PickingMode.Ignore };
+            FillParent(terrainFog);
+            terrainFog.style.backgroundImage = new StyleBackground(WorldMapData.FogTexture);
+            terrainFog.style.unityBackgroundScaleMode = ScaleMode.StretchToFill;
+            _terrain.Add(terrainFog);
+            _map.Add(_terrain);
+
             // 거리 고리 (반경 1/2)
             var ring = new VisualElement { pickingMode = PickingMode.Ignore };
             ring.AddToClassList("mm-range");
@@ -102,143 +119,41 @@ namespace LastTruck
             if (LastTruckHud.SharedFont.HasValue) north.style.unityFontDefinition = LastTruckHud.SharedFont.Value;
             _frame.Add(north);
 
-            BuildFilter(root, skin, size + 28f);
+            BuildHint(root, skin, size + 28f);
         }
 
-        // ------------------------------------------------------------------ 표시 설정 (어떤 채집물을 점으로 볼지)
+        // ------------------------------------------------------------------ 미니맵 아래 안내 (지도 열기 / 점 모양)
 
-        private VisualElement _filterBtn, _filterPanel;
-        private readonly List<VisualElement> _chips = new List<VisualElement>();
-        private bool _filterOpen;
-
-        /// <summary>미니맵 바로 아래 [표시] 단추 + 누르면 펼쳐지는 분류 칩 (켜진 분류만 미니맵에 점이 찍힌다).</summary>
-        private void BuildFilter(VisualElement root, LastTruckUiSkin skin, float frameSize)
+        /// <summary>미니맵 바로 아래: [M] 지도 안내 + "속이 빈 점 = 아래(동굴 속)" 범례. 표시 설정은 지도(M) 안으로 옮겼다.</summary>
+        private void BuildHint(VisualElement root, LastTruckUiSkin skin, float frameSize)
         {
             var holder = new VisualElement { pickingMode = PickingMode.Ignore };
             holder.style.position = Position.Absolute;
             holder.style.right = 22;
             holder.style.top = 22 + frameSize + 4;
-            holder.style.alignItems = Align.FlexEnd;
+            holder.style.width = frameSize;
+            holder.style.alignItems = Align.Center;
             root.Add(holder);
+            _hint = holder;
 
-            _filterBtn = new VisualElement { pickingMode = PickingMode.Position };
-            _filterBtn.style.flexDirection = FlexDirection.Row;
-            _filterBtn.style.alignItems = Align.Center;
-            _filterBtn.style.paddingLeft = 14; _filterBtn.style.paddingRight = 14;
-            _filterBtn.style.height = 32;
-            _filterBtn.style.marginRight = (frameSize - 150f) * 0.5f;   // 미니맵 가운데 아래
-            UiToolkitSkin.Slice(_filterBtn, skin.panelBrownDark, 0.3f, Color.white);
-            _filterBtn.Add(MiniLabel("◆ 표시할 채집물  [M]", 16, new Color(0.95f, 0.88f, 0.7f)));
-            _filterBtn.RegisterCallback<ClickEvent>(_ => SetFilterOpen(!_filterOpen));
-            _filterBtn.RegisterCallback<PointerEnterEvent>(_ => _filterBtn.style.scale = new Scale(new Vector2(1.05f, 1.05f)));
-            _filterBtn.RegisterCallback<PointerLeaveEvent>(_ => _filterBtn.style.scale = new Scale(Vector2.one));
-            holder.Add(_filterBtn);
+            var pill = new VisualElement { pickingMode = PickingMode.Ignore };
+            pill.style.flexDirection = FlexDirection.Row;
+            pill.style.alignItems = Align.Center;
+            pill.style.paddingLeft = 14; pill.style.paddingRight = 14;
+            pill.style.height = 32;
+            if (skin != null && skin.panelBrownDark != null) UiToolkitSkin.Slice(pill, skin.panelBrownDark, 0.3f, Color.white);
+            pill.Add(MiniLabel("[M] 지도", 16, new Color(0.95f, 0.88f, 0.7f)));
+            holder.Add(pill);
 
-            _filterPanel = new VisualElement { pickingMode = PickingMode.Position };
-            _filterPanel.style.width = 300;
-            _filterPanel.style.marginTop = 6;
-            _filterPanel.style.paddingLeft = 12; _filterPanel.style.paddingRight = 12;
-            _filterPanel.style.paddingTop = 12; _filterPanel.style.paddingBottom = 12;
-            _filterPanel.style.flexDirection = FlexDirection.Row;
-            _filterPanel.style.flexWrap = Wrap.Wrap;
-            UiToolkitSkin.Slice(_filterPanel, skin.panelBrownDark, 0.45f, Color.white);
-            holder.Add(_filterPanel);
-
-            var catalog = CraftingSystem.ItemCatalog.GetOrCreate();
-            for (int i = 0; i < CraftingSystem.MinimapFilter.Categories.Length; i++)
-            {
-                int idx = i;
-                var cat = CraftingSystem.MinimapFilter.Categories[i];
-                var chip = new VisualElement { pickingMode = PickingMode.Position };
-                chip.style.flexDirection = FlexDirection.Row;
-                chip.style.alignItems = Align.Center;
-                chip.style.width = 132; chip.style.height = 34;
-                chip.style.marginRight = 6; chip.style.marginBottom = 6;
-                chip.style.paddingLeft = 8;
-                chip.style.borderTopLeftRadius = chip.style.borderTopRightRadius = chip.style.borderBottomLeftRadius = chip.style.borderBottomRightRadius = 6;
-                chip.style.borderLeftWidth = chip.style.borderRightWidth = chip.style.borderTopWidth = chip.style.borderBottomWidth = 1.5f;
-
-                var swatch = new VisualElement { pickingMode = PickingMode.Ignore };
-                swatch.style.width = 10; swatch.style.height = 10; swatch.style.marginRight = 6;
-                swatch.style.rotate = new Rotate(45f);   // 마름모 (폴리곤 느낌)
-                swatch.style.backgroundColor = cat.color;
-                chip.Add(swatch);
-
-                Sprite icon = null;
-                if (!string.IsNullOrEmpty(cat.iconItemId)) { var it = catalog.GetItem(cat.iconItemId); if (it != null) icon = it.icon; }
-                else icon = UiIcons.Get(idx == CraftingSystem.MinimapFilter.Chest ? "crate" : "grid");
-                if (icon != null)
-                {
-                    var ic = new VisualElement { pickingMode = PickingMode.Ignore };
-                    ic.style.width = 24; ic.style.height = 24; ic.style.marginRight = 6;
-                    ic.style.backgroundImage = new StyleBackground(icon);
-                    ic.style.unityBackgroundScaleMode = ScaleMode.ScaleToFit;
-                    chip.Add(ic);
-                }
-                chip.Add(MiniLabel(cat.name, 16, Color.white));
-                chip.RegisterCallback<ClickEvent>(_ => CraftingSystem.MinimapFilter.Toggle(idx));
-                _filterPanel.Add(chip);
-                _chips.Add(chip);
-            }
-
-            // 모두 켜기 / 끄기
-            var all = new VisualElement { pickingMode = PickingMode.Ignore };
-            all.style.flexDirection = FlexDirection.Row;
-            all.style.width = Length.Percent(100);
-            all.style.justifyContent = Justify.FlexEnd;
-            all.Add(SmallAction("모두 켜기", () => CraftingSystem.MinimapFilter.SetAll(true)));
-            all.Add(SmallAction("모두 끄기", () => CraftingSystem.MinimapFilter.SetAll(false)));
-            _filterPanel.Add(all);
-
-            CraftingSystem.MinimapFilter.Changed += RefreshFilter;
-            RefreshFilter();
+            var note = MiniLabel("내 높이의 자원만 보여요", 14, new Color(0.85f, 0.93f, 1f));
+            note.style.marginTop = 4;
+            holder.Add(note);
         }
 
-        private void OnDestroy()
-        {
-            CraftingSystem.MinimapFilter.Changed -= RefreshFilter;
-            if (_filterOpen) WantsCursor = false;
-        }
+        private VisualElement _hint;
 
-        /// <summary>미니맵 표시 설정이 열려 있어서 마우스 커서가 필요한가 (PlayerMove가 보고 커서를 풀어 준다).</summary>
-        public static bool WantsCursor { get; private set; }
-
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() { WantsCursor = false; }
-
-        private void SetFilterOpen(bool open)
-        {
-            _filterOpen = open;
-            WantsCursor = open;
-            RefreshFilter();
-        }
-
-        // 게임 중에는 커서가 잠겨 있어서(카메라 회전) 미니맵 단추를 누를 수 없다 → M 키로 열고, 여는 동안 커서를 풀어 준다.
-        private void Update()
-        {
-            if (_filterPanel == null || _frame == null) return;
-            bool hudShown = _frame.resolvedStyle.display != DisplayStyle.None;
-            if (!hudShown) { if (_filterOpen) SetFilterOpen(false); return; }
-            if (Networking.ChatHud.IsTyping) return;
-            bool windowOpen = CraftingSystem.GameUIController.Instance != null && CraftingSystem.GameUIController.Instance.IsPopupOpen;
-            if (Input.GetKeyDown(KeyCode.M) && !windowOpen) SetFilterOpen(!_filterOpen);
-            else if (_filterOpen && windowOpen) SetFilterOpen(false);   // (Esc는 게임 나가기 창과 겹쳐서 쓰지 않는다)
-        }
-
-        private void RefreshFilter()
-        {
-            if (_filterPanel == null) return;
-            _filterPanel.style.display = _filterOpen ? DisplayStyle.Flex : DisplayStyle.None;
-            for (int i = 0; i < _chips.Count; i++)
-            {
-                bool on = CraftingSystem.MinimapFilter.IsOn(i);
-                VisualElement c = _chips[i];
-                c.style.opacity = on ? 1f : 0.4f;
-                c.style.backgroundColor = on ? new Color(0.84f, 0.75f, 0.55f, 0.18f) : new Color(0f, 0f, 0f, 0.25f);
-                Color b = on ? new Color(0.84f, 0.75f, 0.55f, 0.9f) : new Color(1f, 1f, 1f, 0.15f);
-                c.style.borderLeftColor = c.style.borderRightColor = c.style.borderTopColor = c.style.borderBottomColor = b;
-            }
-        }
+        /// <summary>예전 미니맵 표시 설정 창이 커서를 원하던 자리. 지금은 지도(M)가 열려 있을 때 커서를 풀어 준다.</summary>
+        public static bool WantsCursor => WorldMapView.IsOpen;
 
         private static Label MiniLabel(string text, float size, Color color)
         {
@@ -253,19 +168,10 @@ namespace LastTruck
             return l;
         }
 
-        private static VisualElement SmallAction(string text, System.Action onClick)
-        {
-            var b = new VisualElement { pickingMode = PickingMode.Position };
-            b.style.paddingLeft = 10; b.style.paddingRight = 10; b.style.paddingTop = 3; b.style.paddingBottom = 3;
-            b.style.marginLeft = 6;
-            b.Add(MiniLabel(text, 14, new Color(0.95f, 0.85f, 0.6f)));
-            b.RegisterCallback<ClickEvent>(_ => onClick());
-            return b;
-        }
-
         public void SetVisible(bool visible)
         {
             if (_frame != null) _frame.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
+            if (_hint != null) _hint.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
         private void Place(VisualElement e, Vector2 pos, float size)
@@ -312,6 +218,22 @@ namespace LastTruck
             dot.style.display = DisplayStyle.Flex;
             dot.style.backgroundColor = color;
             Place(dot, pos, 9f);
+        }
+
+        /// <summary>가 본 곳 지도 바탕을 내 위치(center)가 미니맵 가운데에 오도록 옮긴다. ppm = 화면 픽셀 / 월드 m.</summary>
+        public void SetWorldView(Vector3 center, float ppm)
+        {
+            if (_terrain == null) return;
+            _terrain.style.width = WorldMapData.Width * ppm;
+            _terrain.style.height = WorldMapData.Height * ppm;
+            _terrain.style.left = _radius - (center.x - WorldMapData.Min.x) * ppm;
+            _terrain.style.top = _radius - (WorldMapData.Max.y - center.z) * ppm;
+        }
+
+        private static void FillParent(VisualElement e)
+        {
+            e.style.position = Position.Absolute;
+            e.style.left = 0; e.style.top = 0; e.style.right = 0; e.style.bottom = 0;
         }
 
         public void HideDotsFrom(int count)

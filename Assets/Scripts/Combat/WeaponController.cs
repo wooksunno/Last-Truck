@@ -837,17 +837,17 @@ namespace Combat
                 }
             },
             {
-                // 돌도끼 / 철도끼: 나무를 빨리 베는 도구지만 급할 땐 무기로도 쓴다
+                // 돌도끼 / 철도끼: 나무를 빨리 베는 도구지만 급할 땐 무기로도 쓴다 (도구라 무기보다는 약하다, ToolStats 참고)
                 ItemIds.StoneAxe, new WeaponStats
                 {
-                    behavior = WeaponBehavior.MeleeArc, damage = 13, range = 1.6f, cooldown = 0.55f,
+                    behavior = WeaponBehavior.MeleeArc, damage = 12, range = 1.6f, cooldown = 0.55f,
                     coneAngle = 110f, effectColor = new Color(0.75f, 0.72f, 0.66f), swingAnim = "AtkChop",
                 }
             },
             {
                 ItemIds.IronAxe, new WeaponStats
                 {
-                    behavior = WeaponBehavior.MeleeArc, damage = 21, range = 1.7f, cooldown = 0.5f,
+                    behavior = WeaponBehavior.MeleeArc, damage = 14, range = 1.7f, cooldown = 0.5f,
                     coneAngle = 120f, effectColor = new Color(0.85f, 0.88f, 0.95f), swingAnim = "AtkChop",
                 }
             },
@@ -886,6 +886,56 @@ namespace Combat
                 }
             },
         };
+
+        // ───── 도구로 때리기 ─────
+        // 곡괭이·드릴·호미·펌프 같은 도구도 손에 든 채로 휘둘러 때릴 수 있다.
+        // 세기: 맨손(8, 0.5초 → 초당 16) < 도구(10~14, 0.55초 → 초당 18~25) < 가장 약한 무기(나무 창 초당 30).
+        // 적을 맞혔을 때만 도구 내구도가 1 닳는다 (근접 무기와 같은 규칙).
+        private static readonly Dictionary<string, int> ToolHitDamage = new Dictionary<string, int>
+        {
+            { ItemIds.WoodPickaxe, 10 },
+            { ItemIds.StonePickaxe, 11 },
+            { ItemIds.CopperPickaxe, 12 },
+            { ItemIds.IronPickaxe, 13 },
+            { ItemIds.PlatinumDrill, 14 },
+            { ItemIds.DiamondCrusher, 14 },
+            { ItemIds.HerbHoe, 10 },
+            { ItemIds.CopperHandPump, 10 },
+        };
+
+        private const int GenericToolDamage = 10;
+
+        /// <summary>무기 목록에 없는 도구를 휘두를 때의 수치. 도구가 아니면 false (맨손처럼 주먹으로 때린다).</summary>
+        private static bool TryGetToolStats(ItemData item, out WeaponStats stats)
+        {
+            stats = default;
+            if (item == null || item.itemID == ItemIds.FishingRod || item.itemID == ItemIds.LeatherPouchBackpack)
+                return false;
+            int damage;
+            if (!ToolHitDamage.TryGetValue(item.itemID, out damage))
+            {
+                bool tool = item.itemType == ItemType.Tool && (item.HasDurability || item.toolTier > 0);
+                if (!tool) return false;
+                damage = GenericToolDamage;
+            }
+            stats = new WeaponStats
+            {
+                behavior = WeaponBehavior.MeleeArc, damage = damage, range = 1.6f, cooldown = 0.55f,
+                coneAngle = 110f, effectColor = new Color(0.8f, 0.76f, 0.7f), swingAnim = PickaxeChopTrigger,
+            };
+            return true;
+        }
+
+        /// <summary>
+        /// 무기·도구가 아닌 아이템(재료 등)을 든 채로 왼클릭하면 맨손과 똑같이 주먹으로 때린다.
+        /// 왼클릭에 따로 쓰임이 있는 아이템(음식·약·키트 먹기, 낚싯대, 가방 열기)은 그 쓰임을 지킨다.
+        /// </summary>
+        private static bool CanPunchHolding(ItemData item)
+        {
+            if (item == null) return true;
+            if (item.itemID == ItemIds.FishingRod || item.itemID == ItemIds.LeatherPouchBackpack) return false;
+            return !EatController.IsEdible(item.itemID);
+        }
 
         private bool HasHeldModel(string itemId)
         {
@@ -943,7 +993,8 @@ namespace Combat
             ItemData selected = _inventory.SelectedItem;
             UpdateHeldMelee(selected != null ? selected.itemID : null);
             WeaponStats stats = default;
-            bool hasWeapon = !blocked && selected != null && Weapons.TryGetValue(selected.itemID, out stats);
+            bool hasWeapon = !blocked && selected != null &&
+                             (Weapons.TryGetValue(selected.itemID, out stats) || TryGetToolStats(selected, out stats));
 
             // 팝업/UI 위에 마우스가 있어 공격만 막힌 경우에도 활은 손에 계속 들고 있는다.
             bool holdingBow = selected != null && Weapons.TryGetValue(selected.itemID, out WeaponStats heldStats) &&
@@ -969,8 +1020,9 @@ namespace Combat
                 _activeWeaponId = hasWeapon ? selected.itemID : null;
                 if (!hasWeapon)
                 {
-                    bool handEmpty = !blocked && selected == null;
-                    UpdateFistAttack(handEmpty);
+                    // 빈손이거나, 무기·도구가 아닌 아이템(재료 등)을 들었으면 맨손과 똑같이 주먹으로 때린다
+                    bool canPunch = !blocked && CanPunchHolding(selected);
+                    UpdateFistAttack(canPunch);
                     return;
                 }
             }
@@ -1801,8 +1853,17 @@ namespace Combat
         /// </summary>
         private void FireGrenade(WeaponStats stats, Vector3? aimTarget = null)
         {
+            Vector3 target;
+            if (aimTarget.HasValue)
+                target = aimTarget.Value;
+            else
+            {
+                // 조준선이 없는 투척(돌멩이): 커서는 화면 가운데에 묶여 있어 마우스 지점을 쓰면 발밑/뒤쪽 땅으로 날아간다.
+                // 앞쪽의 가까운 적을 노리고, 없으면 카메라가 보는 쪽으로 던진다. 던지기 전에 그쪽으로 몸을 돌린다.
+                target = GetThrowTarget(stats.range, GrenadeSpawnPos().y);
+                FaceDirection(target - transform.position);
+            }
             Vector3 spawnPos = GrenadeSpawnPos();
-            Vector3 target = aimTarget ?? GetMouseAimPoint(stats.range, spawnPos.y);
             Vector3 toTarget = target - spawnPos;
             if (toTarget.sqrMagnitude < 0.01f)
                 toTarget = transform.forward * (stats.range * 0.5f);
@@ -1843,6 +1904,40 @@ namespace Combat
             id == ItemIds.ChemicalGasGrenade || id == ItemIds.FragGrenade || id == ItemIds.Molotov || id == ItemIds.SignalFlare;
 
         private Vector3 GrenadeSpawnPos() => transform.position + Vector3.up * 1.3f + transform.forward * 0.4f;
+
+        /// <summary>
+        /// 돌멩이 조준점: 카메라 앞쪽(좌우 80도 안)의 가장 가까운 적 → 없으면 아주 가까이(4m) 붙은 적 →
+        /// 그것도 없으면 카메라가 보는 수평 방향으로 12m 앞.
+        /// </summary>
+        private Vector3 GetThrowTarget(float range, float height)
+        {
+            Vector3 look = targetCamera != null ? targetCamera.transform.forward : transform.forward;
+            look.y = 0f;
+            look = look.sqrMagnitude > 0.0001f ? look.normalized : transform.forward;
+
+            Damageable front = null, close = null;
+            float frontDist = float.MaxValue, closeDist = float.MaxValue;
+            foreach (Collider col in Physics.OverlapSphere(transform.position, range, hitMask))
+            {
+                if (col.transform.IsChildOf(transform)) continue;
+                Damageable d = col.GetComponentInParent<Damageable>();
+                if (d == null || d.IsDeadOffline) continue;
+                Vector3 to = d.transform.position - transform.position;
+                to.y = 0f;
+                float dist = to.sqrMagnitude;
+                if (dist < 0.01f) continue;
+                if (Vector3.Angle(look, to) <= 80f) { if (dist < frontDist) { frontDist = dist; front = d; } }
+                else if (dist < 16f && dist < closeDist) { closeDist = dist; close = d; }
+            }
+
+            Damageable pick = front != null ? front : close;
+            if (pick != null)
+                return pick.transform.position + Vector3.up * 1f;
+
+            Vector3 point = transform.position + look * Mathf.Min(range, 12f);
+            point.y = height;
+            return point;
+        }
 
         private void BeginGrenadeAim(WeaponStats stats)
         {
