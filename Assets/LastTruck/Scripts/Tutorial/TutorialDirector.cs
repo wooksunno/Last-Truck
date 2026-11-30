@@ -9,7 +9,9 @@ namespace LastTruck
     /// <summary>
     /// 튜토리얼 진행: 게임 흐름을 처음 하는 사람에게 "그 순간에" 알려 준다.
     ///  - 상황이 되면(나무 근처에 왔다, 트럭 창을 열었다, 곧 밤이다 …) 게임을 멈추고 그 대상을 강조한 카드를 띄운다 (TutorialOverlay).
-    ///  - 누르면 다음 장, 다 보면 시간이 다시 흐른다.
+    ///  - 장마다 정해진 키를 눌러야 넘어간다 (카드 아래 반짝이는 키): 설명 장은 Space, 트럭 메뉴는 Tab(넘기면 메뉴가 열린다),
+    ///    채집은 E(알맞은 도구를 손에 들려 주고 누른 채면 바로 캔다), 가방은 숫자 키, 트럭 창(제작/가공/도감)은 강조한 탭 클릭.
+    ///    다 보면 시간이 다시 흐른다.
     ///  - 혼자 할 때만 게임이 멈춘다 (NetworkPause.BeginQuiet). 여럿이 할 때는 다른 사람의 게임을 멈출 수 없어서 카드만 뜨고, 보는 동안 내 캐릭터만 서 있는다.
     ///  - 한 번 본 튜토리얼은 다시 나오지 않는다 (PlayerPrefs). 설정 메뉴 [튜토리얼 다시 보기]로 처음부터 다시 볼 수 있다.
     ///
@@ -20,17 +22,18 @@ namespace LastTruck
     ///   ore         광맥 가까이: 이 광석에 필요한 곡괭이
     ///   bag         처음 재료를 얻었을 때: 가방 칸 / 숫자 키 / Q 버리기
     ///   truck       트럭 가까이: Tab 트럭 메뉴
-    ///   truckWindow 트럭 창을 처음 열었을 때: 제작 탭 → 가공 탭 → 도감 탭
+    ///   truckTour   트럭 카드에서 Tab 뒤: 원형 메뉴 5칸(보관함/제작/도감/강화/도전과제)을 직접 들어가 보며 설명 (TutorialDirector.TruckTour.cs)
+    ///   process     도전과제 "모닥불 설치하기"를 깨면: 가공이 열렸다 → 가공 칸/탭으로 들어가 설명
     ///   nightSoon   첫 밤 직전: 트럭으로 돌아가 지키기
     /// </summary>
-    public class TutorialDirector : MonoBehaviour
+    public partial class TutorialDirector : MonoBehaviour
     {
         #region 상수 / 정적
 
         private const string PrefsPrefix = "tut_v1_";
         private const string PauseReason = "tutorial";
 
-        private static readonly string[] AllIds = { "intro", "wood", "stone", "ore", "bag", "truck", "truckWindow", "nightSoon" };
+        private static readonly string[] AllIds = { "intro", "wood", "stone", "ore", "bag", "truck", "truckWindow", "nightSoon", "truckTour", "processCard", "process" };
 
         private static TutorialDirector _instance;
 
@@ -53,8 +56,15 @@ namespace LastTruck
         public static void ResetAll()
         {
             foreach (string id in AllIds) PlayerPrefs.DeleteKey(PrefsPrefix + id);
+            PlayerPrefs.DeleteKey(TourStepKey);
             PlayerPrefs.Save();
-            if (_instance != null) { _instance._readyAt = Time.unscaledTime + 0.6f; _instance._baselineItems = -1; }
+            if (_instance != null)
+            {
+                _instance._readyAt = Time.unscaledTime + 0.6f;
+                _instance._baselineItems = -1;
+                _instance._explainFor = -1;
+                _instance._processReadyAt = -1f;
+            }
         }
 
         private static bool Seen(string id) => PlayerPrefs.GetInt(PrefsPrefix + id, 0) == 1;
@@ -80,6 +90,7 @@ namespace LastTruck
         private bool _prevIgnoreTimeScale;
         private Unity.Cinemachine.CinemachineOrbitalFollow _orbit;
         private float _prevPitch;
+        private Action _later;
 
         #endregion
 
@@ -87,6 +98,16 @@ namespace LastTruck
 
         private void Update()
         {
+            // 카드를 넘긴 키의 할 일 (Tab → 트럭 메뉴 열기 등): 카드가 닫히고 입력 막기가 풀린 뒤에 한다
+            if (_later != null && !TutorialOverlay.IsOpen && !IsBlockingInput)
+            {
+                Action a = _later;
+                _later = null;
+                try { a(); } catch (Exception e) { Debug.LogException(e); }
+            }
+
+            UpdateTour();   // 트럭 메뉴 둘러보기 / 가공 길잡이 (원형 메뉴가 열려 있어도 돈다)
+
             if (TutorialOverlay.IsOpen) return;
 
             if (GameManager.Instance == null || CraftingSystem.GatherRules.Player == null)
@@ -136,10 +157,10 @@ namespace LastTruck
 
         private void TryStart()
         {
-            // 트럭 창은 창이 열려 있을 때 뜨는 유일한 튜토리얼
+            // 트럭 창이 열려 있을 때 뜨는 튜토리얼은 가공(모닥불 도전과제를 깬 순간)뿐. 창 설명은 둘러보기(UpdateTour)가 한다
             if (GamePopupOpen)
             {
-                if (!Seen("truckWindow") && TruckWindowTab("제작") != null) Begin("truckWindow", TruckWindowPages());
+                TryStartProcess();
                 return;
             }
 
@@ -151,6 +172,7 @@ namespace LastTruck
                 return;
             }
             if (GameManager.IsNight) return;   // 밤에는 싸움에 집중하게 둔다
+            if (TryStartProcess()) return;
 
             GameObject player = CraftingSystem.GatherRules.Player;
             Vector3 pos = player.transform.position;
@@ -185,7 +207,7 @@ namespace LastTruck
 
         private void Begin(string id, List<TutorialOverlay.Page> pages)
         {
-            if (pages == null || pages.Count == 0) { MarkSeen(id); return; }
+            if (pages == null || pages.Count == 0) { if (id != null) MarkSeen(id); return; }
 
             // 혼자 할 때만 게임 전체를 멈춘다
             _pausedGame = IsSolo;
@@ -201,7 +223,8 @@ namespace LastTruck
             _orbit = FindFirstObjectByType<Unity.Cinemachine.CinemachineOrbitalFollow>();
             if (_orbit != null) _prevPitch = _orbit.VerticalAxis.Value;
 
-            MarkSeen(id);
+            if (id != null) MarkSeen(id);   // id가 없으면 기록하지 않는 카드 (둘러보기 창 설명 — 진행은 따로 남긴다)
+            TutorialOverlay.HideGuide();
             if (!TutorialOverlay.Show(pages, End)) End();
         }
 
@@ -227,12 +250,6 @@ namespace LastTruck
                 LastTruck.Networking.GameLauncher launcher = LastTruck.Networking.GameLauncher.Instance;
                 return launcher != null && launcher.RoomPlayerCount <= 1;
             }
-        }
-
-        private void OnDisable()
-        {
-            if (_pausedGame) LastTruck.Networking.NetworkPause.End(PauseReason);
-            _pausedGame = false;
         }
 
         #endregion
@@ -283,27 +300,78 @@ namespace LastTruck
                         RowOf(c, ItemIds.StoneAxe, ItemIds.Wood, "더 빠르게"),
                     },
                     target = Focus(() => tree != null && !tree.IsDone ? tree.Root : null, 24f, 3f),
+                    keys = new[] { KeyCode.E }, keyCap = "E", keyHint = "꾹 눌러서 베기 시작",
+                    onKey = _ => HoldBest(item => item.itemID == ItemIds.IronAxe ? 2 : item.itemID == ItemIds.StoneAxe ? 1 : 0),
                 },
             };
+        }
+
+        /// <summary>
+        /// 채집 장: 가방에 알맞은 도구가 있으면 E로 넘기고, 넘길 때 그 도구를 손에 들려 준다 (E를 계속 누르고 있으면 바로 캐기 시작).
+        /// 도구가 없으면 Space로 넘기고 "트럭에서 만들어요" 안내만.
+        /// </summary>
+        private static void GatherKey(TutorialOverlay.Page page, Func<ItemData, int> score, string verb)
+        {
+            if (BestSlot(score) >= 0)
+            {
+                page.keys = new[] { KeyCode.E };
+                page.keyCap = "E";
+                page.keyHint = "꾹 눌러서 " + verb + " 시작";
+                page.onKey = _ => HoldBest(score);
+            }
+            else page.keyHint = "도구를 만들러 가 볼까요?  (눌러서 닫기)";
+        }
+
+        /// <summary>가방에서 점수가 가장 높은(0보다 큰) 칸. 없으면 -1.</summary>
+        private static int BestSlot(Func<ItemData, int> score)
+        {
+            GameObject player = CraftingSystem.GatherRules.Player;
+            PlayerInventory inv = player != null ? player.GetComponent<PlayerInventory>() : null;
+            if (inv == null) return -1;
+            int best = -1, bestScore = 0;
+            var slots = inv.Slots;
+            for (int i = 0; i < slots.Count && i < inv.MaxSlots; i++)
+            {
+                if (slots[i] == null || slots[i].IsEmpty || slots[i].item == null) continue;
+                int s = score(slots[i].item);
+                if (s > bestScore) { bestScore = s; best = i; }
+            }
+            return best;
+        }
+
+        /// <summary>그 도구를 손에 든다 (이미 알맞은 걸 들고 있으면 그대로).</summary>
+        private static void HoldBest(Func<ItemData, int> score)
+        {
+            GameObject player = CraftingSystem.GatherRules.Player;
+            PlayerInventory inv = player != null ? player.GetComponent<PlayerInventory>() : null;
+            if (inv == null) return;
+            int best = BestSlot(score);
+            if (best < 0) return;
+            ItemData held = inv.SelectedItem;
+            if (held != null && score(held) >= score(inv.Slots[best].item)) return;
+            inv.SelectSlot(best);
+        }
+
+        /// <summary>곡괭이 점수: 요구 등급 이상이면 등급이 낮은 것부터 (좋은 도구는 아껴 쓰게). 모자라면 0.</summary>
+        private static Func<ItemData, int> PickaxeFor(int tier)
+        {
+            return item => item.toolTier >= Mathf.Max(1, tier) && !Combat.WeaponController.IsAxe(item.itemID) ? 100 - item.toolTier : 0;
         }
 
         private List<TutorialOverlay.Page> StonePages(GatherableProp rock)
         {
             ItemCatalog c = ItemCatalog.GetOrCreate();
-            var pages = new List<TutorialOverlay.Page>
+            // 표 두 장을 먼저 보고, 마지막 장에서 돌을 강조하며 E로 바로 캐기 시작 (E를 누른 채 카드가 닫히면 그대로 캔다)
+            var dig = new TutorialOverlay.Page
             {
-                new TutorialOverlay.Page
-                {
-                    title = "돌 캐기",
-                    body = "돌은 맨손으로는 캘 수 없어요.\n" + H("나무 곡괭이") + "를 손에 들고 " + K("E") + "를 꾹 누르세요.\n"
-                         + "나무 곡괭이는 트럭 " + H("제작") + "에서 만들어요.\n도구가 맞지 않으면 아주 오래 걸리고\n아무것도 얻지 못해요.",
-                    rows = new List<TutorialOverlay.Row> { RecipeRow(c, ItemIds.WoodPickaxe) },
-                    target = Focus(() => rock != null && !rock.IsDone ? rock.Root : null, 24f, 2.5f),
-                },
+                title = "돌 캐기",
+                body = "돌은 맨손으로는 캘 수 없어요.\n" + H("나무 곡괭이") + "를 손에 들고 " + K("E") + "를 꾹 누르세요.\n"
+                     + "나무 곡괭이는 트럭 " + H("제작") + "에서 만들어요.\n도구가 맞지 않으면 아주 오래 걸리고\n아무것도 얻지 못해요.",
+                rows = new List<TutorialOverlay.Row> { RecipeRow(c, ItemIds.WoodPickaxe) },
+                target = Focus(() => rock != null && !rock.IsDone ? rock.Root : null, 24f, 2.5f),
             };
-            pages.Add(ToolTablePage(c));
-            pages.Add(SpecialToolPage(c));
-            return pages;
+            GatherKey(dig, PickaxeFor(1), "캐기");
+            return new List<TutorialOverlay.Page> { ToolTablePage(c), SpecialToolPage(c), dig };
         }
 
         private List<TutorialOverlay.Page> OrePages(SpecialResourceNode ore)
@@ -312,18 +380,18 @@ namespace LastTruck
             string oreName = ore.Item != null ? ore.Item.itemName : "광석";
             string toolId = ToolIdForTier(ore.RequiredTier);
             ItemData tool = toolId != null ? c.GetItem(toolId) : null;
-            var pages = new List<TutorialOverlay.Page>
+            var dig = new TutorialOverlay.Page
             {
-                new TutorialOverlay.Page
-                {
-                    title = "광맥 발견",
-                    body = H(oreName) + " 광맥이에요.\n" + (tool != null ? H(tool.itemName) + " 이상을 손에 들고\n" : "알맞은 곡괭이를 손에 들고\n") + K("E") + "를 꾹 눌러 캐요.\n"
-                         + "캔 원석은 트럭에서 " + H("가공") + "해야\n도구 재료로 쓸 수 있어요.",
-                    rows = new List<TutorialOverlay.Row> { new TutorialOverlay.Row { leftIcon = tool != null ? tool.icon : null, leftText = tool != null ? tool.itemName : "곡괭이", rightIcon = ore.Item != null ? ore.Item.icon : null, rightText = oreName } },
-                    target = Focus(() => ore != null && !ore.IsDepleted ? ore.gameObject : null, 24f, 2.5f),
-                },
+                title = "광맥 발견",
+                body = H(oreName) + " 광맥이에요.\n" + (tool != null ? H(tool.itemName) + " 이상을 손에 들고\n" : "알맞은 곡괭이를 손에 들고\n") + K("E") + "를 꾹 눌러 캐요.\n"
+                     + "캔 원석은 트럭에서 " + H("가공") + "해야\n도구 재료로 쓸 수 있어요.",
+                rows = new List<TutorialOverlay.Row> { new TutorialOverlay.Row { leftIcon = tool != null ? tool.icon : null, leftText = tool != null ? tool.itemName : "곡괭이", rightIcon = ore.Item != null ? ore.Item.icon : null, rightText = oreName } },
+                target = Focus(() => ore != null && !ore.IsDepleted ? ore.gameObject : null, 24f, 2.5f),
             };
-            if (!Seen("stone")) pages.Add(ToolTablePage(c));
+            GatherKey(dig, PickaxeFor(ore.RequiredTier), "캐기");
+            var pages = new List<TutorialOverlay.Page>();
+            if (!Seen("stone")) pages.Add(ToolTablePage(c));   // 표를 먼저, 광맥 장(E로 캐기 시작)을 마지막에
+            pages.Add(dig);
             return pages;
         }
 
@@ -341,8 +409,17 @@ namespace LastTruck
                     body = "모은 재료는 아래 가방 칸에 들어가요.\n" + K("1") + " ~ " + K(slots.ToString()) + " 숫자 키로 손에 들 칸을 고르고,\n" + K("Q") + "로 버릴 수 있어요.\n"
                          + "가방이 차면 트럭 " + H("보관함") + "에 맡겨 두세요.",
                     target = () => UiRect(HotbarPanel()),
+                    // 숫자 키는 가방(PlayerInventory)이 직접 받아 칸을 고른다 — 카드는 넘기기만
+                    keys = NumberKeys(slots), keyCap = "1 ~ " + slots, keyHint = "아무 숫자나 눌러서 칸 골라 보기",
                 },
             };
+        }
+
+        private static KeyCode[] NumberKeys(int count)
+        {
+            var keys = new KeyCode[Mathf.Clamp(count, 1, 9)];
+            for (int i = 0; i < keys.Length; i++) keys[i] = KeyCode.Alpha1 + i;
+            return keys;
         }
 
         private List<TutorialOverlay.Page> TruckPages()
@@ -355,43 +432,34 @@ namespace LastTruck
                     body = "트럭 가까이에서 " + K("Tab") + "을 누르면\n트럭 메뉴가 열려요. 마우스를 원하는 쪽으로 움직인 뒤\n클릭(또는 Tab을 떼기)해서 골라요.\n\n"
                          + H("보관함") + " 재료 맡기기 · " + H("제작") + " 도구·설비 만들기\n" + H("가공") + " 원석 제련 · " + H("강화") + " 트럭 업그레이드",
                     target = Focus(() => Truck != null ? Truck.gameObject : null),
+                    keys = new[] { KeyCode.Tab }, keyCap = "Tab", keyHint = "눌러서 트럭 메뉴 열기",
+                    onKey = _ => _later = OpenTruckMenu,
                 },
             };
         }
 
-        private List<TutorialOverlay.Page> TruckWindowPages()
+        /// <summary>Tab으로 트럭 카드를 넘기면 그 Tab이 트럭 메뉴를 연 것처럼 원형 메뉴를 열어 준다.</summary>
+        private static void OpenTruckMenu()
         {
-            ItemCatalog c = ItemCatalog.GetOrCreate();
-            var pages = new List<TutorialOverlay.Page>
+            GameObject player = CraftingSystem.GatherRules.Player;
+            PlayerInventory inv = player != null ? player.GetComponent<PlayerInventory>() : null;
+            TruckStation station = FindFirstObjectByType<TruckStation>();
+            if (inv == null || station == null || TruckRadialMenu.IsOpen) return;
+            if (GameUIController.Instance != null && GameUIController.Instance.IsPopupOpen) return;
+            // 아직 Tab을 누르고 있으면 평소처럼 "누른 채 고르고 떼서 확정", 이미 뗐으면 클릭으로 고르기
+            TruckRadialMenu.Open(station, inv, !Input.GetKey(KeyCode.Tab));
+        }
+
+        /// <summary>트럭 창의 탭 버튼을 대신 눌러 준다 (튜토리얼 막 위에서 강조한 탭을 클릭했을 때).</summary>
+        private static void PressTab(string label)
+        {
+            VisualElement tab = TruckWindowTab(label);
+            if (tab == null) return;
+            using (NavigationSubmitEvent ev = NavigationSubmitEvent.GetPooled())
             {
-                new TutorialOverlay.Page
-                {
-                    title = "제작",
-                    body = "재료를 내고 도구·무기·설비를 만들어요.\n처음엔 " + H("나무 곡괭이") + "와 " + H("돌도끼") + "부터,\n그다음 " + H("모닥불") + "을 만들어 보세요.",
-                    rows = new List<TutorialOverlay.Row>
-                    {
-                        RecipeRow(c, ItemIds.WoodPickaxe),
-                        RecipeRow(c, ItemIds.StoneAxe),
-                        RecipeRow(c, ItemIds.Campfire),
-                    },
-                    target = () => UiRect(TruckWindowTab("제작")),
-                },
-                new TutorialOverlay.Page
-                {
-                    title = "가공",
-                    body = "원석은 그대로 쓸 수 없어요.\n가공 설비에서 쓸 수 있는 재료로 바꿔야 해요.\n"
-                         + "제작에서 " + H("모닥불") + " 같은 설비를 만들면\n이 " + H("가공") + " 탭이 열려요. 설비마다 만드는 재료가 달라요.",
-                    rows = ProcessRows(c),
-                    target = () => UiRect(TruckWindowTab("가공")),
-                },
-                new TutorialOverlay.Page
-                {
-                    title = "도감",
-                    body = "모든 아이템의 재료와 얻는 법이 여기 있어요.\n무엇을 만들지 막히면 " + H("도감") + "을 열어 보세요.",
-                    target = () => UiRect(TruckWindowTab("도감")),
-                },
-            };
-            return pages;
+                ev.target = tab;
+                tab.SendEvent(ev);
+            }
         }
 
         private List<TutorialOverlay.Page> NightPages()

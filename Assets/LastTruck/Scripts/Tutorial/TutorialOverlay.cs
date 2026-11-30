@@ -9,7 +9,9 @@ namespace LastTruck
     /// 튜토리얼 화면 (UI Toolkit). 원신풍: 둥글고 반투명한 남색 카드 + 강조할 곳만 뚫린 어두운 막 + 그 둘레에서 숨 쉬는 빛 테두리.
     ///  - 화면 전체를 어둡게 덮고, 강조할 곳(화면 요소나 월드 물체)만 둥근 사각형으로 뚫는다 (Painter2D 짝홀 채우기).
     ///  - 카드는 강조한 곳 옆(아래/위/오른쪽/왼쪽 중 들어가는 쪽)에 붙고, 작은 마름모 꼬리가 그쪽을 가리킨다.
-    ///  - 화면 아무 곳이나 누르거나 Space / Enter를 누르면 다음 장, 마지막 장이면 닫힌다. Esc는 이 튜토리얼의 남은 장을 건너뛴다.
+    ///  - 장마다 넘기는 키가 정해져 있다 (기본 Space / Enter, 트럭 메뉴는 Tab, 채집은 E …). 카드 아래에 그 키 모양이 반짝이고,
+    ///    그 키를 눌러야 넘어간다 (클릭으로는 안 넘어가고 키가 흔들린다). 트럭 창 탭처럼 클릭할 곳이면 강조한 곳을 눌러야 넘어간다.
+    ///    마지막 장이면 닫힌다. Esc는 이 튜토리얼의 남은 장을 건너뛴다.
     ///  - Time.timeScale = 0(혼자 할 때 게임이 멈춘 상태)에서도 움직이도록 모든 연출은 실제 시간(unscaled)으로 돌린다.
     /// TutorialDirector가 Show를 부른다.
     /// </summary>
@@ -35,7 +37,30 @@ namespace LastTruck
             public List<Row> rows;
             /// <summary>강조할 곳 (화면 비율 0~1, 왼쪽 위 기준). null을 돌려주면 강조 없이 가운데 카드만.</summary>
             public Func<Rect?> target;
+
+            /// <summary>이 장을 넘기는 키 (null이면 Space / Enter). 카드 아래에 반짝이는 키 모양으로 보여 준다.</summary>
+            public KeyCode[] keys;
+            /// <summary>키 모양 안 글자 (null이면 "Space").</summary>
+            public string keyCap;
+            /// <summary>키 옆 설명 (null이면 "눌러서 계속" / "눌러서 닫기").</summary>
+            public string keyHint;
+            /// <summary>키를 눌러 넘겼을 때 할 일 (마지막 장이면 카드가 닫힌 뒤에 부른다). 누른 키를 넘겨준다.</summary>
+            public Action<KeyCode> onKey;
+
+            /// <summary>true면 키 대신 강조한 곳(구멍)을 클릭해야 넘어간다 (트럭 창 탭 등).</summary>
+            public bool clickHole;
+            /// <summary>강조한 곳을 클릭했을 때 할 일 (바로 부른다).</summary>
+            public Action onClick;
+
+            /// <summary>강조할 곳이 없을 때 카드를 화면 가운데가 아니라 아래쪽에 둔다 (길잡이 카드가 화면을 가리지 않게).</summary>
+            public bool dock;
+            /// <summary>위쪽 금빛 띠 글자 (null이면 "튜토리얼").</summary>
+            public string tag;
+            /// <summary>카드가 덮으면 안 되는 곳 (화면 비율). 있으면 카드를 그 왼쪽/오른쪽에 둔다 (원형 메뉴 바퀴 등).</summary>
+            public Func<Rect?> avoid;
         }
+
+        private static readonly KeyCode[] DefaultKeys = { KeyCode.Space, KeyCode.Return, KeyCode.KeypadEnter };
 
         #endregion
 
@@ -64,7 +89,11 @@ namespace LastTruck
 
         private static TutorialOverlay _instance;
 
-        public static bool IsOpen => _instance != null && _instance._open;
+        /// <summary>게임을 멈추고 입력을 받는 튜토리얼 카드가 떠 있는가 (길잡이 카드는 아니다).</summary>
+        public static bool IsOpen => _instance != null && _instance._open && !_instance._guide;
+
+        /// <summary>길잡이 카드가 떠 있는가: 게임을 멈추지 않고 입력도 막지 않는, 할 일을 가리키기만 하는 카드.</summary>
+        public static bool IsGuiding => _instance != null && _instance._open && _instance._guide;
 
         /// <summary>마지막으로 닫힌 프레임 (닫는 클릭이 같은 프레임에 공격/채집으로 새지 않게 막을 때 쓴다).</summary>
         public static int ClosedFrame { get; private set; } = -10;
@@ -75,6 +104,32 @@ namespace LastTruck
         public static bool Show(List<Page> pages, Action onDone)
         {
             if (pages == null || pages.Count == 0) return false;
+            if (!Ensure()) return false;
+            _instance.Open(pages, onDone, false);
+            return true;
+        }
+
+        /// <summary>
+        /// 길잡이 카드: 게임을 멈추지 않고 입력도 가로채지 않는다 (어둡게 덮지도 않는다). 강조 테와 카드, 반짝이는 키만 보여 준다.
+        /// 같은 장을 다시 부르면 그대로 둔다. 멈추는 카드가 떠 있으면 띄우지 않는다.
+        /// </summary>
+        public static void ShowGuide(Page page)
+        {
+            if (page == null || IsOpen || !Ensure()) return;
+            TutorialOverlay o = _instance;
+            if (o._guide && o._open && !o._closing && o._pages != null && o._pages.Count == 1 && o._pages[0] == page) return;
+            o.Open(new List<Page> { page }, null, true);
+        }
+
+        /// <summary>길잡이 카드를 내린다 (멈추는 카드에는 영향 없다).</summary>
+        public static void HideGuide()
+        {
+            if (_instance == null || !_instance._open || !_instance._guide) return;
+            _instance.BeginClose();
+        }
+
+        private static bool Ensure()
+        {
             if (_instance == null)
             {
                 var go = new GameObject("TutorialOverlay");
@@ -82,9 +137,7 @@ namespace LastTruck
                 _instance = go.AddComponent<TutorialOverlay>();
             }
             if (!_instance._built) _instance.Build();
-            if (!_instance._built) return false;
-            _instance.Open(pages, onDone);
-            return true;
+            return _instance._built;
         }
 
         #endregion
@@ -93,6 +146,7 @@ namespace LastTruck
 
         private bool _built;
         private bool _open;
+        private bool _guide;                // 길잡이 모드 (멈추지 않고 입력을 막지 않는다)
         private bool _closing;
         private List<Page> _pages;
         private int _index;
@@ -109,6 +163,15 @@ namespace LastTruck
         private VisualElement _rows;
         private VisualElement _dots;
         private Label _continue;
+        private VisualElement _capGlow;     // 키 뒤에서 숨 쉬는 빛 테
+        private VisualElement _cap;         // 키 모양
+        private Label _capText;
+        private VisualElement _capShine;    // 키 위를 지나가는 빛줄기
+        private VisualElement _capHolder;
+        private float _pressedAt = -1f;     // 키를 누른 순간 (눌림 연출 뒤에 넘어간다)
+        private KeyCode _pressedKey;
+        private float _nudgeAt = -10f;      // 엉뚱한 곳을 눌렀을 때 키를 흔들어 알려 준다
+        private Action _pendingAction;      // 카드가 다 닫힌 뒤에 할 일
         private Label _tag;
         private StyleFontDefinition _font;
 
@@ -151,7 +214,7 @@ namespace LastTruck
 
             BuildCard();
 
-            _root.RegisterCallback<PointerDownEvent>(e => { if (e.button == 0) Advance(); });
+            _root.RegisterCallback<PointerDownEvent>(e => { if (e.button == 0) OnPointer(e.localPosition); });
             _built = true;
         }
 
@@ -210,9 +273,57 @@ namespace LastTruck
             _dots = new VisualElement { pickingMode = PickingMode.Ignore };
             _dots.style.flexDirection = FlexDirection.Row;
             footer.Add(_dots);
+            var prompt = new VisualElement { pickingMode = PickingMode.Ignore };
+            prompt.style.flexDirection = FlexDirection.Row;
+            prompt.style.alignItems = Align.Center;
+            prompt.Add(BuildKeyCap());
             _continue = MakeLabel("", 17, SubText);
-            footer.Add(_continue);
+            _continue.style.marginLeft = 20;
+            prompt.Add(_continue);
+            footer.Add(prompt);
             _card.Add(footer);
+        }
+
+        /// <summary>반짝이는 키 모양: 금빛 테가 숨 쉬고, 빛줄기가 주기적으로 지나가며, 누르면 쑥 들어갔다 나온다.</summary>
+        private VisualElement BuildKeyCap()
+        {
+            _capHolder = new VisualElement { pickingMode = PickingMode.Ignore };
+            _capHolder.style.alignItems = Align.Center;
+            _capHolder.style.justifyContent = Justify.Center;
+
+            _capGlow = new VisualElement { pickingMode = PickingMode.Ignore };
+            _capGlow.style.position = Position.Absolute;
+            _capGlow.style.left = -7; _capGlow.style.right = -7; _capGlow.style.top = -7; _capGlow.style.bottom = -7;
+            _capGlow.style.backgroundColor = new Color(Gold.r, Gold.g, Gold.b, 0.10f);
+            Border(_capGlow, new Color(Gold.r, Gold.g, Gold.b, 0.7f), 2f, 14f);
+            _capHolder.Add(_capGlow);
+
+            _cap = new VisualElement { pickingMode = PickingMode.Ignore };
+            _cap.style.minWidth = 46;
+            _cap.style.height = 42;
+            _cap.style.paddingLeft = 14; _cap.style.paddingRight = 14;
+            _cap.style.alignItems = Align.Center;
+            _cap.style.justifyContent = Justify.Center;
+            _cap.style.overflow = Overflow.Hidden;
+            _cap.style.backgroundColor = new Color(0.17f, 0.19f, 0.27f, 1f);
+            Border(_cap, new Color(Gold.r, Gold.g, Gold.b, 0.9f), 1.5f, 9f);
+            _cap.style.borderBottomWidth = 4.5f;   // 아래쪽이 두꺼운 테 = 키보드 키처럼 도톰하게
+            _cap.style.borderBottomColor = new Color(0.55f, 0.43f, 0.22f, 1f);
+            _capHolder.Add(_cap);
+
+            _capShine = new VisualElement { pickingMode = PickingMode.Ignore };
+            _capShine.style.position = Position.Absolute;
+            _capShine.style.top = -10; _capShine.style.bottom = -10;
+            _capShine.style.width = 14;
+            _capShine.style.backgroundColor = new Color(1f, 0.97f, 0.88f, 0.28f);
+            _capShine.style.rotate = new Rotate(18f);
+            _cap.Add(_capShine);
+
+            _capText = MakeLabel("Space", 20, Cream);
+            _capText.style.unityFontStyleAndWeight = FontStyle.Bold;
+            _capText.style.unityTextAlign = TextAnchor.MiddleCenter;
+            _cap.Add(_capText);
+            return _capHolder;
         }
 
         /// <summary>제목 아래 장식 줄: 가는 금빛 선 가운데 작은 마름모.</summary>
@@ -263,19 +374,20 @@ namespace LastTruck
 
         #region 열기 / 넘기기 / 닫기
 
-        private void Open(List<Page> pages, Action onDone)
+        private void Open(List<Page> pages, Action onDone, bool guide)
         {
+            bool wasGuide = _open && _guide;
             _pages = pages;
             _onDone = onDone;
             _open = true;
+            _guide = guide;
             _closing = false;
-            _fade = 0f;
-            _root.style.opacity = 0f;
+            if (!wasGuide || !guide) { _fade = 0f; _root.style.opacity = 0f; _cardPlaced = false; _hasHole = false; }
             _root.style.display = DisplayStyle.Flex;
-            _cardPlaced = false;
-            _hasHole = false;
+            _root.pickingMode = guide ? PickingMode.Ignore : PickingMode.Position;   // 길잡이는 클릭을 그대로 게임/메뉴로 흘려보낸다
+            _pendingAction = null;
             ShowPage(0);
-            LastTruck.Audio.Sfx.Play("ui_open", 0.6f, 1f, 0.1f);
+            LastTruck.Audio.Sfx.Play("ui_open", guide ? 0.3f : 0.6f, 1f, 0.1f);
         }
 
         private void ShowPage(int index)
@@ -284,6 +396,8 @@ namespace LastTruck
             _pageShownAt = Time.unscaledTime;
             Page p = _pages[index];
             _title.text = p.title ?? "";
+            _tag.text = p.tag ?? "튜토리얼";
+            _card.style.width = p.avoid != null ? 520f : CardWidth;   // 바퀴 옆에 들어가게 좁게
             _body.text = p.body ?? "";
             _body.style.display = string.IsNullOrEmpty(p.body) ? DisplayStyle.None : DisplayStyle.Flex;
 
@@ -306,7 +420,11 @@ namespace LastTruck
                     _dots.Add(d);
                 }
             }
-            _continue.text = index < _pages.Count - 1 ? "클릭해서 계속  ▶" : "클릭해서 닫기";
+            bool last = index >= _pages.Count - 1;
+            _capText.text = p.clickHole ? "클릭" : (p.keyCap ?? "Space");
+            _continue.text = p.keyHint ?? (p.clickHole ? "빛나는 곳을 눌러 보세요" : (last ? "눌러서 닫기" : "눌러서 계속  ▶"));
+            _pressedAt = -1f;
+            _nudgeAt = -10f;
         }
 
         private VisualElement MakeRow(Row r)
@@ -363,13 +481,58 @@ namespace LastTruck
             }
         }
 
+        /// <summary>
+        /// 키를 눌렀다 (클릭 장이면 강조한 곳을 눌렀다): 키가 쑥 들어가는 연출을 보여 주고 잠깐 뒤에 넘어간다 (Update → Advance).
+        /// </summary>
+        private void Press(KeyCode key)
+        {
+            if (!_open || _closing || _pressedAt >= 0f) return;
+            if (Time.unscaledTime - _pageShownAt < 0.35f) return;   // 연타로 넘어가 버리지 않게
+            _pressedAt = Time.unscaledTime;
+            _pressedKey = key;
+            LastTruck.Audio.Sfx.Play("ui_click", 0.7f, 1f, 0.05f);
+
+            Page p = _pages[_index];
+            if (p.clickHole && p.onClick != null)
+            {
+                try { p.onClick(); } catch (Exception e) { Debug.LogException(e); }
+            }
+        }
+
         private void Advance()
         {
             if (!_open || _closing) return;
-            if (Time.unscaledTime - _pageShownAt < 0.35f) return;   // 연타로 넘어가 버리지 않게
-            LastTruck.Audio.Sfx.Play("ui_click", 0.7f, 1f, 0.05f);
-            if (_index < _pages.Count - 1) ShowPage(_index + 1);
-            else BeginClose();
+            Page p = _pages[_index];
+            Action act = null;
+            if (!p.clickHole && p.onKey != null)
+            {
+                KeyCode key = _pressedKey;
+                act = () => p.onKey(key);
+            }
+
+            if (_index < _pages.Count - 1)
+            {
+                if (act != null) { try { act(); } catch (Exception e) { Debug.LogException(e); } }
+                ShowPage(_index + 1);
+            }
+            else
+            {
+                _pendingAction = act;
+                BeginClose();
+            }
+        }
+
+        /// <summary>화면을 눌렀다: 클릭 장이면 강조한 곳을 눌렀는지 보고, 아니면 "이 키를 누르세요" 하고 키를 흔든다.</summary>
+        private void OnPointer(Vector2 local)
+        {
+            if (!_open || _closing || _pages == null || _guide) return;
+            Page p = _pages[_index];
+            if (p.clickHole && _hasHole && Grow(_hole, 6f).Contains(local)) { Press(KeyCode.Mouse0); return; }
+            if (Time.unscaledTime - _nudgeAt > 0.45f)
+            {
+                _nudgeAt = Time.unscaledTime;
+                LastTruck.Audio.Sfx.Play("ui_click", 0.35f, 0.7f, 0.02f);
+            }
         }
 
         private void BeginClose()
@@ -383,11 +546,15 @@ namespace LastTruck
             _open = false;
             _closing = false;
             _root.style.display = DisplayStyle.None;
-            ClosedFrame = Time.frameCount;
+            if (!_guide) ClosedFrame = Time.frameCount;   // 길잡이는 입력을 막지 않았으니 닫힐 때도 막지 않는다
+            _guide = false;
             Action done = _onDone;
+            Action after = _pendingAction;
             _onDone = null;
+            _pendingAction = null;
             _pages = null;
             done?.Invoke();
+            if (after != null) { try { after(); } catch (Exception e) { Debug.LogException(e); } }
         }
 
         #endregion
@@ -399,8 +566,15 @@ namespace LastTruck
             if (!_open) return;
             float dt = Time.unscaledDeltaTime;
 
-            if (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)) Advance();
-            if (Input.GetKeyDown(KeyCode.Escape) && !_closing) BeginClose();
+            if (!_closing && !_guide)
+            {
+                Page cur = _pages[_index];
+                if (!cur.clickHole)
+                    foreach (KeyCode k in cur.keys ?? DefaultKeys)
+                        if (Input.GetKeyDown(k)) { Press(k); break; }
+                if (_pressedAt >= 0f && Time.unscaledTime - _pressedAt >= 0.2f) Advance();
+                if (Input.GetKeyDown(KeyCode.Escape) && !_closing) { _pendingAction = null; BeginClose(); }
+            }
 
             _fade = Mathf.MoveTowards(_fade, _closing ? 0f : 1f, dt * (_closing ? 6f : 4.5f));
             _root.style.opacity = _fade;
@@ -432,13 +606,57 @@ namespace LastTruck
             else _hasHole = false;
 
             float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 3.4f);
-            _spot.Set(_hasHole, _hole, pulse);
+            _spot.Set(_hasHole, _hole, pulse, _guide ? 0f : 1f);
 
             PlaceCard(size);
 
-            // "클릭해서 계속" 천천히 깜빡임
-            float blink = 0.55f + 0.45f * (0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 2.6f));
-            _continue.style.opacity = blink;
+            AnimateKeyCap();
+        }
+
+        /// <summary>키 모양 반짝임: 숨 쉬는 금빛 테 + 지나가는 빛줄기 + 눌림 + 엉뚱한 곳을 눌렀을 때 흔들기.</summary>
+        private void AnimateKeyCap()
+        {
+            float t = Time.unscaledTime;
+            float pulse = 0.5f + 0.5f * Mathf.Sin(t * 4.2f);
+
+            // 눌림: 0.2초 동안 쑥 들어갔다가 금빛으로 번쩍
+            float press = 0f;
+            if (_pressedAt >= 0f) press = 1f - Mathf.Clamp01((t - _pressedAt) / 0.25f);
+            bool pressed = _pressedAt >= 0f;
+
+            // 흔들기
+            float nudge = Mathf.Clamp01(1f - (t - _nudgeAt) / 0.4f);
+            float shake = nudge > 0f ? Mathf.Sin((t - _nudgeAt) * 55f) * 6f * nudge : 0f;
+
+            float glowScale = pressed ? 1f + 0.35f * (1f - press) : 1f + 0.10f * pulse + 0.15f * nudge;
+            _capGlow.style.scale = new Scale(new Vector3(glowScale, glowScale, 1f));
+            _capGlow.style.opacity = pressed ? 0.9f * press : 0.30f + 0.60f * pulse;
+
+            float capScale = pressed ? 1f - 0.10f * press : 1f + 0.035f * pulse;
+            _capHolder.style.scale = new Scale(new Vector3(capScale, capScale, 1f));
+            _capHolder.style.translate = new Translate(shake, pressed ? 3f * press : 0f);
+
+            Color edge = Color.Lerp(new Color(Gold.r, Gold.g, Gold.b, 0.7f), new Color(1f, 0.96f, 0.82f, 1f), pressed ? 1f : pulse);
+            _cap.style.borderLeftColor = _cap.style.borderRightColor = _cap.style.borderTopColor = edge;
+            _cap.style.borderBottomWidth = pressed ? 4.5f - 3f * press : 4.5f;
+            Color baseBg = new Color(0.17f, 0.19f, 0.27f, 1f);
+            _cap.style.backgroundColor = pressed ? Color.Lerp(baseBg, new Color(Gold.r, Gold.g, Gold.b, 1f), 0.85f * press)
+                                                 : Color.Lerp(baseBg, new Color(0.26f, 0.27f, 0.33f, 1f), pulse * 0.6f);
+            _capText.style.color = pressed && press > 0.4f ? new Color(0.16f, 0.14f, 0.12f, 1f) : Cream;
+
+            // 빛줄기: 1.7초마다 왼쪽에서 오른쪽으로 한 번
+            float w = _cap.layout.width;
+            if (float.IsNaN(w) || w < 10f) w = 60f;
+            float phase = (t % 1.7f) / 1.7f;
+            if (phase < 0.45f)
+            {
+                _capShine.style.display = DisplayStyle.Flex;
+                _capShine.style.left = Mathf.Lerp(-24f, w + 10f, phase / 0.45f);
+            }
+            else _capShine.style.display = DisplayStyle.None;
+
+            _continue.style.opacity = 0.75f + 0.25f * pulse;
+            _continue.style.color = nudge > 0f ? Color.Lerp(SubText, Gold, nudge) : SubText;
         }
 
         private static Rect Grow(Rect r, float by) => new Rect(r.x - by, r.y - by, r.width + by * 2f, r.height + by * 2f);
@@ -451,9 +669,25 @@ namespace LastTruck
 
             Vector2 pos;
             int side = -1;   // 0 아래, 1 위, 2 오른쪽, 3 왼쪽 (카드가 구멍의 어느 쪽에 있는가)
-            if (!_hasHole)
+            Rect? avoid = null;
+            if (_pages != null && _pages[_index].avoid != null)
             {
-                pos = new Vector2((screen.x - cw) * 0.5f, (screen.y - ch) * 0.5f);
+                Rect? n = null;
+                try { n = _pages[_index].avoid(); } catch (Exception) { n = null; }
+                if (n.HasValue) avoid = new Rect(n.Value.x * screen.x, n.Value.y * screen.y, n.Value.width * screen.x, n.Value.height * screen.y);
+            }
+            if (avoid.HasValue)
+            {
+                // 덮으면 안 되는 곳(바퀴) 왼쪽에 두고, 자리가 없으면 오른쪽. 꼬리는 숨긴다 (빛 테가 가리키는 칸은 바퀴 안에 있다)
+                Rect a = avoid.Value;
+                float y = Mathf.Clamp(a.center.y - ch * 0.5f, Margin, screen.y - ch - Margin);
+                pos = a.xMin - Gap - cw >= Margin ? new Vector2(a.xMin - Gap - cw, y)
+                    : new Vector2(Mathf.Min(a.xMax + Gap, screen.x - cw - Margin), y);
+            }
+            else if (!_hasHole)
+            {
+                bool dock = _pages != null && _pages[_index].dock;
+                pos = new Vector2((screen.x - cw) * 0.5f, dock ? screen.y - ch - 170f : (screen.y - ch) * 0.5f);
             }
             else
             {
@@ -480,7 +714,7 @@ namespace LastTruck
             _card.style.left = _cardPos.x;
             _card.style.top = _cardPos.y;
 
-            if (side < 0) { _pointer.style.display = DisplayStyle.None; return; }
+            if (side < 0 || avoid.HasValue) { _pointer.style.display = DisplayStyle.None; return; }
             _pointer.style.display = DisplayStyle.Flex;
             Vector2 tip;
             Rect hr = _hole;
@@ -504,9 +738,11 @@ namespace LastTruck
 
             public SpotLayer() { generateVisualContent += Draw; }
 
-            public void Set(bool hasHole, Rect hole, float pulse)
+            private float _dim = 1f;
+
+            public void Set(bool hasHole, Rect hole, float pulse, float dim)
             {
-                _hasHole = hasHole; _hole = hole; _pulse = pulse;
+                _hasHole = hasHole; _hole = hole; _pulse = pulse; _dim = dim;
                 MarkDirtyRepaint();
             }
 
@@ -516,21 +752,24 @@ namespace LastTruck
                 if (area.width < 1f) return;
                 Painter2D p = mgc.painter2D;
 
-                // 1) 어두운 막 (구멍은 짝홀 규칙으로 뚫는다)
-                p.fillColor = Dim;
-                p.BeginPath();
-                p.MoveTo(new Vector2(0, 0));
-                p.LineTo(new Vector2(area.width, 0));
-                p.LineTo(new Vector2(area.width, area.height));
-                p.LineTo(new Vector2(0, area.height));
-                p.ClosePath();
-                if (_hasHole) RoundRect(p, _hole, HoleRadius);
-                p.Fill(FillRule.OddEven);
+                // 1) 어두운 막 (구멍은 짝홀 규칙으로 뚫는다). 길잡이 카드는 덮지 않는다
+                if (_dim > 0f)
+                {
+                    p.fillColor = new Color(Dim.r, Dim.g, Dim.b, Dim.a * _dim);
+                    p.BeginPath();
+                    p.MoveTo(new Vector2(0, 0));
+                    p.LineTo(new Vector2(area.width, 0));
+                    p.LineTo(new Vector2(area.width, area.height));
+                    p.LineTo(new Vector2(0, area.height));
+                    p.ClosePath();
+                    if (_hasHole) RoundRect(p, _hole, HoleRadius);
+                    p.Fill(FillRule.OddEven);
+                }
 
                 if (!_hasHole) return;
 
                 // 2) 구멍 안쪽 가장자리를 살짝 흐리게 (경계가 칼같이 끊기지 않게)
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < 4 && _dim > 0f; i++)
                 {
                     float inset = 1.5f + i * 3f;
                     Rect r = new Rect(_hole.x + inset, _hole.y + inset, _hole.width - inset * 2f, _hole.height - inset * 2f);

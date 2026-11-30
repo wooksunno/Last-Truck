@@ -64,7 +64,8 @@ namespace LastTruck
             _map.style.borderTopLeftRadius = _map.style.borderTopRightRadius = _map.style.borderBottomLeftRadius = _map.style.borderBottomRightRadius = radius;
             _frame.Add(_map);
 
-            // 가 본 곳 지도 바탕 (WorldMapData). 내 위치에 맞춰 SetWorldView가 옮긴다.
+            // 지도 바탕 (WorldMapData). 내 위치에 맞춰 SetWorldView가 옮긴다.
+            // 미니맵은 안개(미탐색 어둡게) 없이 지도 전체를 밝게 보여 준다 — 가 본 곳 표시는 M 지도에서만.
             _terrain = new VisualElement { pickingMode = PickingMode.Ignore };
             _terrain.style.position = Position.Absolute;
             var terrainMap = new VisualElement { pickingMode = PickingMode.Ignore };
@@ -72,14 +73,22 @@ namespace LastTruck
             Texture2D mapTex = WorldMapData.MapTexture;
             if (mapTex != null) terrainMap.style.backgroundImage = new StyleBackground(mapTex);
             terrainMap.style.unityBackgroundScaleMode = ScaleMode.StretchToFill;
-            terrainMap.style.opacity = 0.8f;   // 점이 잘 보이게 살짝 어둡게
             _terrain.Add(terrainMap);
-            var terrainFog = new VisualElement { pickingMode = PickingMode.Ignore };
-            FillParent(terrainFog);
-            terrainFog.style.backgroundImage = new StyleBackground(WorldMapData.FogTexture);
-            terrainFog.style.unityBackgroundScaleMode = ScaleMode.StretchToFill;
-            _terrain.Add(terrainFog);
             _map.Add(_terrain);
+
+            // 지도 그림(위에서 찍은 실제 땅 색)이 시작 지역처럼 짙은 흙빛이면 어둡게 보여서, 옅은 밝은 막을 한 겹 얹는다
+            var brighten = new VisualElement { pickingMode = PickingMode.Ignore };
+            FillParent(brighten);
+            brighten.style.backgroundColor = new Color(1f, 0.97f, 0.9f, 0.14f);
+            _map.Add(brighten);
+
+            // 가장자리만 살짝 어둡게 (지도가 둥근 테 안으로 자연스럽게 스며들게). 가운데는 그대로 밝다
+            var vignette = new VisualElement { pickingMode = PickingMode.Ignore };
+            FillParent(vignette);
+            vignette.style.borderTopLeftRadius = vignette.style.borderTopRightRadius = vignette.style.borderBottomLeftRadius = vignette.style.borderBottomRightRadius = radius;
+            vignette.style.borderLeftWidth = vignette.style.borderRightWidth = vignette.style.borderTopWidth = vignette.style.borderBottomWidth = 7f;
+            vignette.style.borderLeftColor = vignette.style.borderRightColor = vignette.style.borderTopColor = vignette.style.borderBottomColor = new Color(0f, 0f, 0f, 0.16f);
+            _map.Add(vignette);
 
             // 거리 고리 (반경 1/2)
             var ring = new VisualElement { pickingMode = PickingMode.Ignore };

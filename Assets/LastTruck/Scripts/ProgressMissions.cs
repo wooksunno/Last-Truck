@@ -52,7 +52,7 @@ namespace LastTruck
                 R(ItemIds.ThrowingStone, 6)),
             new Mission
             {
-                title = "모닥불 설치하기", hint = "Tab → 제작 → 설비: 나무 15 + 돌 3. 굽기/제련을 할 수 있어요", goal = 1,
+                title = CampfireTitle, hint = "Tab → 제작 → 설비: 나무 15 + 돌 3. 굽기/제련을 할 수 있어요", goal = 1,
                 current = p => p.FacilityBuilt(FacilityType.Campfire) ? 1 : 0,
                 rewards = new[] { R(ItemIds.Fish, 2), R(ItemIds.Wood, 10) },
             },
@@ -141,6 +141,18 @@ namespace LastTruck
         }
 
         public static int CurrentIndex => _instance != null ? _instance._index : 0;
+
+        /// <summary>이 제목의 도전과제를 이미 달성했는가 (튜토리얼이 "모닥불 설치하기"를 깼는지 볼 때 쓴다).</summary>
+        public static bool IsDone(string title)
+        {
+            if (_instance == null || !_instance._started) return false;
+            for (int i = 0; i < Missions.Length; i++)
+                if (Missions[i].title == title) return i < _instance._index;
+            return false;
+        }
+
+        /// <summary>모닥불 도전과제 제목 (튜토리얼과 같이 쓴다).</summary>
+        public const string CampfireTitle = "모닥불 설치하기";
         public static int Count => Missions.Length;
 
         // ---------------------------------------------------------------- 화면(AchievementHud)이 쓰는 조회

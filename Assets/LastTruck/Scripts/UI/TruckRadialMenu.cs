@@ -42,6 +42,34 @@ namespace LastTruck
         private static TruckRadialMenu _instance;
         public static bool IsOpen => _instance != null && _instance._open;
 
+        /// <summary>
+        /// 튜토리얼이 "이 칸을 골라 보세요" 하는 동안 그 칸 번호 (-1이면 제한 없음). 다른 칸을 확정하려 하면 열린 채로 두고 막는다.
+        /// </summary>
+        public static int OnlyIndex = -1;
+
+        /// <summary>항목 i가 화면에서 차지하는 곳 (화면 비율 0~1, 왼쪽 위 기준). 메뉴가 닫혀 있으면 null.</summary>
+        public static Rect? NodeRect(int i)
+        {
+            if (_instance == null || !_instance._open || i < 0 || i >= Count) return null;
+            return ScreenRect(_instance._nodes[i]);
+        }
+
+        /// <summary>바퀴 전체(바깥 원판)가 화면에서 차지하는 곳. 튜토리얼 카드를 그 옆에 둘 때 쓴다.</summary>
+        public static Rect? WheelRect()
+        {
+            if (_instance == null || !_instance._open) return null;
+            return ScreenRect(_instance._disc);
+        }
+
+        private static Rect? ScreenRect(VisualElement e)
+        {
+            if (e == null || e.panel == null) return null;
+            Vector2 size = e.panel.visualTree.layout.size;
+            Rect b = e.worldBound;
+            if (size.x < 1f || float.IsNaN(b.width) || b.width < 1f) return null;
+            return new Rect(b.x / size.x, b.y / size.y, b.width / size.x, b.height / size.y);
+        }
+
         // ---------------------------------------------------------------- 계산 (정적)
 
         /// <summary>항목 index의 각도(도). 위쪽이 90°, 시계 방향으로 갈수록 줄어든다.</summary>
@@ -79,6 +107,7 @@ namespace LastTruck
         private bool _processLocked;
 
         private VisualElement _overlay;
+        private VisualElement _disc;
         private readonly VisualElement[] _nodes = new VisualElement[Count];
         private readonly VisualElement[] _locks = new VisualElement[Count];
         private readonly float[] _scale = new float[Count];
@@ -102,6 +131,7 @@ namespace LastTruck
         {
             _instance = null;
             Selected = null;
+            OnlyIndex = -1;
         }
 
         private void Awake()
@@ -124,7 +154,8 @@ namespace LastTruck
         /// <summary>
         /// 원형 메뉴를 연다. UI 에셋이 없어서 메뉴를 못 만들면 예전처럼 트럭 창을 바로 연다.
         /// </summary>
-        public static void Open(TruckStation truck, PlayerInventory player)
+        /// <param name="sticky">true면 Tab을 이미 뗀 상태로 연다 (톡 눌러 연 것처럼 클릭으로 고른다). 튜토리얼이 Tab 입력을 받은 뒤 대신 열어 줄 때 쓴다.</param>
+        public static void Open(TruckStation truck, PlayerInventory player, bool sticky = false)
         {
             if (truck == null || player == null) return;
 
@@ -134,6 +165,7 @@ namespace LastTruck
                 return;
             }
             _instance.Show(truck, player);
+            _instance._sticky = sticky;
         }
 
         private bool EnsureBuilt()
@@ -182,6 +214,7 @@ namespace LastTruck
 
             // 바깥 원판
             var disc = new VisualElement { pickingMode = PickingMode.Ignore };
+            _disc = disc;
             disc.style.position = Position.Absolute;
             float discSize = (RingRadius + NodeSize * 0.62f) * 2f;
             disc.style.left = c - discSize * 0.5f; disc.style.top = c - discSize * 0.5f;
@@ -358,6 +391,13 @@ namespace LastTruck
         private void Confirm()
         {
             int idx = _index;
+            if (OnlyIndex >= 0 && idx != OnlyIndex)
+            {
+                // 튜토리얼이 가리키는 칸이 아니다: 닫지 않고 클릭으로 다시 고르게 한다
+                _sticky = true;
+                LastTruck.Audio.Sfx.Play("ui_click", 0.35f, 0.7f, 0.02f);
+                return;
+            }
             TruckStation truck = _truck;
             PlayerInventory player = _player;
             PlayerMove move = _move;
