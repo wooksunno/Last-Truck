@@ -38,6 +38,22 @@ namespace LastTruck
         /// <summary>무전 자막이 떠 있는가 (튜토리얼이 무전과 겹치지 않게 기다린다).</summary>
         public static bool RadioBusy => IsReady && _instance._mission != null && _instance._mission.RadioBusy;
 
+        /// <summary>오른쪽 키 안내에서 이 키(키캡 글자: "WASD", "E", "Tab" …)의 줄. 튜토리얼이 강조할 곳을 찾을 때 쓴다.</summary>
+        public static VisualElement KeyHintRow(string key)
+        {
+            if (!IsReady || _instance._keyRows == null) return null;
+            return _instance._keyRows.TryGetValue(key, out VisualElement row) ? row : null;
+        }
+
+        /// <summary>오른쪽 키 안내에서 이 키들의 키캡을 금빛으로 반짝이게 한다 (튜토리얼). 빈 배열/null이면 끈다.</summary>
+        public static void HighlightKeys(params string[] keys)
+        {
+            if (!IsReady) return;
+            _instance._litKeys.Clear();
+            if (keys != null) foreach (string k in keys) _instance._litKeys.Add(k);
+            _instance.PaintKeyCaps(0f);
+        }
+
         private bool _built;
         private LastTruckUiSkin _skin;
         private FontAsset _sdfFont;
@@ -66,6 +82,11 @@ namespace LastTruck
         private int _lastCycle = -1;
         private GameManager _lastGm;
         private VisualElement _keyHints;
+        private readonly System.Collections.Generic.Dictionary<string, VisualElement> _keyRows = new System.Collections.Generic.Dictionary<string, VisualElement>();
+        private readonly System.Collections.Generic.Dictionary<string, VisualElement> _keyCaps = new System.Collections.Generic.Dictionary<string, VisualElement>();
+        private readonly System.Collections.Generic.HashSet<string> _litKeys = new System.Collections.Generic.HashSet<string>();
+        private static readonly Color KeyCapCream = new Color(0.97f, 0.92f, 0.8f, 1f);
+        private static readonly Color KeyCapGold = new Color(1f, 0.8f, 0.36f, 1f);
         private VisualElement _truckOverhead;
         private VisualElement _truckOverFill;
         private SeatedPose _seatedPose;
@@ -418,18 +439,24 @@ namespace LastTruck
 
         }
 
-        /// <summary>오른쪽 가운데: 자주 쓰는 키 안내 (탐색 E / 공격 클릭 / 임무 J / 부활 F[멀티플레이만]).</summary>
+        /// <summary>
+        /// 오른쪽 가운데: 키 안내. 튜토리얼 "기본 조작"이 알려 주는 키와 같은 순서·이름이다 (튜토리얼이 이 줄들을 강조하며 설명한다).
+        /// 부활 F는 멀티플레이만.
+        /// </summary>
         private void BuildKeyHints(VisualElement root)
         {
             _keyHints = new VisualElement { pickingMode = PickingMode.Ignore };
             _keyHints.style.position = Position.Absolute;
             _keyHints.style.right = 22;
-            _keyHints.style.top = new Length(46f, LengthUnit.Percent);
+            _keyHints.style.top = new Length(35f, LengthUnit.Percent);   // 줄이 늘어서 위로 (아래 가방 칸과 겹치지 않게)
             _keyHints.style.alignItems = Align.FlexEnd;
 
-            _keyHints.Add(MakeKeyHint("탐색", "E"));
+            _keyHints.Add(MakeKeyHint("이동", "WASD"));
+            _keyHints.Add(MakeKeyHint("달리기", "Shift"));
+            _keyHints.Add(MakeKeyHint("점프", "Space"));
+            _keyHints.Add(MakeKeyHint("채집 (꾹)", "E"));
             _keyHints.Add(MakeKeyHint("공격 / 사용", "클릭"));
-            _keyHints.Add(MakeKeyHint("트럭 거점", "Tab"));
+            _keyHints.Add(MakeKeyHint("트럭 메뉴", "Tab"));
             _keyHints.Add(MakeKeyHint("배낭", "B"));
             _keyHints.Add(MakeKeyHint("지도", "M"));
             _keyHints.Add(MakeKeyHint("임무 확인", "J"));
@@ -458,7 +485,7 @@ namespace LastTruck
             var row = new VisualElement { pickingMode = PickingMode.Ignore };
             row.style.flexDirection = FlexDirection.Row;
             row.style.alignItems = Align.Center;
-            row.style.marginBottom = 6;
+            row.style.marginBottom = 4;
 
             Label text = MakeLabel(label, null);
             text.style.fontSize = 17;
@@ -466,8 +493,8 @@ namespace LastTruck
             row.Add(text);
 
             var cap = new VisualElement { pickingMode = PickingMode.Ignore };
-            cap.style.minWidth = 34;
-            cap.style.height = 34;
+            cap.style.minWidth = 32;
+            cap.style.height = 32;
             cap.style.paddingLeft = cap.style.paddingRight = 7;
             cap.style.alignItems = Align.Center;
             cap.style.justifyContent = Justify.Center;
@@ -483,7 +510,20 @@ namespace LastTruck
             k.style.unityTextOutlineWidth = 0f;
             cap.Add(k);
             row.Add(cap);
+            _keyRows[key] = row;
+            _keyCaps[key] = cap;
             return row;
+        }
+
+        /// <summary>튜토리얼이 고른 키캡만 금빛으로 숨 쉬게 (나머지는 크림색).</summary>
+        private void PaintKeyCaps(float pulse)
+        {
+            foreach (var kv in _keyCaps)
+            {
+                bool lit = _litKeys.Contains(kv.Key);
+                kv.Value.style.backgroundColor = lit ? Color.Lerp(KeyCapCream, KeyCapGold, 0.45f + 0.55f * pulse) : KeyCapCream;
+                kv.Value.style.scale = new Scale(lit ? new Vector3(1f + 0.08f * pulse, 1f + 0.08f * pulse, 1f) : Vector3.one);
+            }
         }
 
         private void BuildToast(VisualElement root)
@@ -516,6 +556,7 @@ namespace LastTruck
         private void Update()
         {
             if (!_built) return;
+            if (_litKeys.Count > 0) PaintKeyCaps(0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 5f));
 
             if (Time.unscaledTime >= _nextResolve)
             {

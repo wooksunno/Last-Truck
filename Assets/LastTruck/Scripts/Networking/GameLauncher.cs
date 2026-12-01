@@ -1117,6 +1117,9 @@ namespace LastTruck.Networking
             Camera cam = Camera.main;
             float h = Input.GetAxisRaw("Horizontal");
             float v = Input.GetAxisRaw("Vertical");
+#if UNITY_EDITOR
+            if (PlayerMove.EditorTestMove != Vector2.zero) { h = PlayerMove.EditorTestMove.x; v = PlayerMove.EditorTestMove.y; }
+#endif
 
             if (cam != null)
             {

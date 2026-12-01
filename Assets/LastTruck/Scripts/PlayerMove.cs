@@ -33,6 +33,37 @@ namespace LastTruck
         private bool _jumping;
         private float _jumpStartTime;
 
+        [Header("물 / 수영 (싱글플레이. 멀티플레이는 NetworkPlayerMovement)")]
+        [Tooltip("발이 물 표면 아래로 이만큼(m) 넘게 잠기면 수영을 시작한다.")]
+        [SerializeField] private float swimEnterDepth = 0.95f;
+        [Tooltip("수영 중 발이 이만큼(m)보다 덜 잠기면(바닥이 얕아지면) 다시 걷는다.")]
+        [SerializeField] private float swimExitDepth = 0.72f;
+        [Tooltip("제자리 헤엄칠 때 발이 물 표면 아래 있을 높이 (m).")]
+        [SerializeField] private float swimFloatDepth = 1.0f;
+        [Tooltip("앞으로 헤엄칠 때 발 기준 높이 (m).")]
+        [SerializeField] private float swimFloatDepthMoving = 0.9f;
+        [Tooltip("헤엄 속도 = 이동 속도 × 이 값.")]
+        [SerializeField] private float swimSpeedMultiplier = 0.62f;
+        [Tooltip("Shift(빠른 헤엄)일 때 추가 배율.")]
+        [SerializeField] private float swimSprintMultiplier = 1.4f;
+        [Tooltip("발이 이만큼(m) 넘게 잠기면 물을 헤치며 걷는다 (느려짐).")]
+        [SerializeField] private float wadeDepth = 0.35f;
+        [Tooltip("물을 헤치며 걸을 때 속도 배율.")]
+        [SerializeField] private float wadeSpeedMultiplier = 0.78f;
+
+        private bool _swimming;
+        private float _waterDepth;
+        private float _swimPauseUntil;   // 물가에서 뛰어오른 직후 잠깐은 물에 떠 있게 끌어당기지 않는다
+        private SwimPresenter _swim;
+
+#if UNITY_EDITOR
+        /// <summary>에디터 플레이 테스트용: 0이 아니면 방향키 입력 대신 쓴다 (x = 좌우, y = 앞뒤, 싱글/멀티 모두). 빌드에는 들어가지 않는다.</summary>
+        public static Vector2 EditorTestMove;
+#endif
+
+        /// <summary>지금 헤엄치는 중인가 (싱글플레이 캐릭터).</summary>
+        public bool IsSwimming => _swimming;
+
         private CapsuleCollider _capsule;
         private bool _grounded;
         private Vector3 _groundNormal = Vector3.up;
@@ -363,6 +394,9 @@ namespace LastTruck
             {
                 hAxis = Input.GetAxisRaw("Horizontal");
                 vAxis = Input.GetAxisRaw("Vertical");
+#if UNITY_EDITOR
+                if (EditorTestMove != Vector2.zero) { hAxis = EditorTestMove.x; vAxis = EditorTestMove.y; }
+#endif
                 wDown = PlayerStamina.Sprinting;   // 이름은 wDown이지만 지금은 "달리기"다 (Shift + 스태미나가 남아 있을 때)
             }
 
@@ -373,17 +407,27 @@ namespace LastTruck
             if (anim != null)
             {
                 bool isMoving = (hAxis != 0 || vAxis != 0);
-                anim.SetBool("isRun", isMoving);
+                anim.SetBool("isRun", isMoving && !_swimming);
                 anim.SetBool("isWalk", false);
 
                 // 달리기(Shift): 더 빠른 달리기 모션(Run Fast)이 있으면 그것을, 없으면 같은 달리기 모션을 빠르게 재생한다.
                 // Shift를 눌렀다 뗐다 연타해도 달리기 모션이 끊겨 뒤틀리지 않게 상태를 잠깐 유지하고, 재생 속도도 부드럽게 바꾼다.
-                bool sprinting = _sprintGate.Update(isMoving && wDown) && isMoving;
+                bool sprinting = _sprintGate.Update(isMoving && wDown && !_swimming) && isMoving && !_swimming;
                 anim.SetBool("isSprint", sprinting);
                 anim.speed = _sprintGate.StepAnimSpeed(sprinting, Time.deltaTime);
 
+                // 수영 연출: 수영 모션·몸 눕히기·물결 (SwimPresenter)
+                if (_swim == null) _swim = SwimPresenter.For(gameObject);
+#if UNITY_6000_0_OR_NEWER
+                Vector3 rbVel = rigidbody != null ? rigidbody.linearVelocity : Vector3.zero;
+#else
+                Vector3 rbVel = rigidbody != null ? rigidbody.velocity : Vector3.zero;
+#endif
+                _swim.Drive(true, _swimming, new Vector2(rbVel.x, rbVel.z).magnitude, rbVel.y,
+                            _jumpAnimActive && Time.time - _jumpStartTime < 0.6f);
+
                 // 달리는 동안 발밑에 먼지가 인다
-                if (sprinting && _grounded && Time.time >= _nextDustTime)
+                if (sprinting && _grounded && _waterDepth < 0.05f && Time.time >= _nextDustTime)
                 {
                     _nextDustTime = Time.time + 0.18f;
                     MovementDust.SprintPuff(transform.position, transform.forward);
@@ -453,6 +497,17 @@ namespace LastTruck
             float currentSpeed = speed * Mathf.Lerp(1f, sprintMultiplier, _sprintBlend) * SpeedMultiplier;
 
             Vector3 targetVelocity = moveVec * currentSpeed;
+
+            // 물: 깊으면 헤엄치고(중력 대신 물 표면 근처에 떠 있다), 얕으면 물을 헤치며 느리게 걷는다.
+            // 들어갈 때(0.95m)와 나올 때(0.72m) 기준을 달리 해서 물가에서 수영/걷기가 깜빡이지 않게 한다.
+            _waterDepth = WaterSurfaces.Depth(transform.position, out float waterSurfaceY);
+            _swimming = Time.time >= _swimPauseUntil && (_swimming ? _waterDepth > swimExitDepth : _waterDepth > swimEnterDepth);
+            if (_swimming)
+            {
+                SwimFixedUpdate(waterSurfaceY);
+                return;
+            }
+            if (_waterDepth > wadeDepth) targetVelocity *= wadeSpeedMultiplier;
 
             bool wasGrounded = _grounded;
             CheckGround();
@@ -575,6 +630,71 @@ namespace LastTruck
             }
         }
 
+        /// <summary>
+        /// 헤엄: 중력 없이 발이 물 표면 아래 정해진 깊이에 오도록 위아래 속도를 맞추고, 수평 속도는 물의 저항처럼 천천히 붙고 천천히 멈춘다.
+        /// 바로 앞이 물가 턱이면 Space로 뭍으로 뛰어오른다.
+        /// </summary>
+        private void SwimFixedUpdate(float surfaceY)
+        {
+            float dt = Time.fixedDeltaTime;
+            rigidbody.useGravity = false;
+            _grounded = false;
+            _jumping = false;
+            _airFallSpeed = 0f;
+            if (anim != null)
+            {
+                anim.SetBool("isJumping", false);
+                anim.SetBool("isFalling", false);
+            }
+
+#if UNITY_6000_0_OR_NEWER
+            Vector3 current = rigidbody.linearVelocity;
+#else
+            Vector3 current = rigidbody.velocity;
+#endif
+            float swimSpeed = speed * swimSpeedMultiplier * Mathf.Lerp(1f, swimSprintMultiplier, _sprintBlend) * SpeedMultiplier;
+            Vector3 targetH = moveVec * swimSpeed;
+            Vector3 h = new Vector3(current.x, 0f, current.z);
+            h = Vector3.MoveTowards(h, targetH, (targetH.sqrMagnitude > h.sqrMagnitude ? 20f : 12f) * dt);
+
+            bool movingNow = h.sqrMagnitude > 0.25f;
+            float targetY = surfaceY - (movingNow ? swimFloatDepthMoving : swimFloatDepth);
+            float want = Mathf.Clamp((targetY - transform.position.y) * 3f, -2.5f, 2f);
+            float vy = Mathf.MoveTowards(current.y, want, 16f * dt);
+
+            if (_jumpRequested)
+            {
+                _jumpRequested = false;
+                float radius = _capsule != null ? _capsule.radius : 0.4f;
+                if (WaterSurfaces.NearBank(transform.position, moveVec.sqrMagnitude > 0.01f ? moveVec : transform.forward, radius))
+                {
+                    vy = LaunchVelocity;
+                    _jumping = true;
+                    _jumpStartTime = Time.time;
+                    _swimPauseUntil = Time.time + 0.45f;
+                    rigidbody.useGravity = true;
+                    PlayJumpAnimation();
+                }
+            }
+
+            Vector3 velocity = h + Vector3.up * vy;
+            if (_knockVelocity.sqrMagnitude > 0.0001f)
+            {
+                velocity += _knockVelocity;
+                _knockVelocity = Vector3.MoveTowards(_knockVelocity, Vector3.zero, _knockDecel * dt);
+            }
+#if UNITY_6000_0_OR_NEWER
+            rigidbody.linearVelocity = velocity;
+#else
+            rigidbody.velocity = velocity;
+#endif
+            if (moveVec.sqrMagnitude > 0.001f)
+            {
+                Quaternion targetRotation = Quaternion.LookRotation(moveVec);
+                rigidbody.MoveRotation(Quaternion.Slerp(rigidbody.rotation, targetRotation, dt * 8f));
+            }
+        }
+
         private static readonly int JumpLandHash = Animator.StringToHash("jumpLand");
         private bool _jumpAnimActive;
 
@@ -610,20 +730,19 @@ namespace LastTruck
             _groundNormal = Vector3.up;
             if (_capsule == null) return;
 
+            // 물 표면은 땅이 아니다 (밟지 않고 물속으로 들어간다)
             Vector3 bottom = CapsuleBottomCenter(out float radius);
             Vector3 origin = bottom + Vector3.up * 0.1f;
-            if (Physics.SphereCast(origin, radius * 0.9f, Vector3.down, out RaycastHit hit,
-                    0.1f + groundCheckDistance, groundMask, QueryTriggerInteraction.Ignore)
-                && hit.collider != _capsule
+            if (WaterSurfaces.SphereCastSolid(origin, radius * 0.9f, Vector3.down, 0.1f + groundCheckDistance,
+                    out RaycastHit hit, groundMask, _capsule)
                 && Vector3.Angle(hit.normal, Vector3.up) <= maxSlopeAngle)
             {
                 _grounded = true;
 
                 // 경사 방향은 발 정중앙 바로 아래 지점 기준으로 잰다.
                 // 구체가 레일·돌 모서리에 걸쳐 닿으면 모서리의 기울어진 면이 잡혀서 몸을 위로 띄우기 때문.
-                if (Physics.Raycast(bottom + Vector3.up * 0.1f, Vector3.down, out RaycastHit center,
-                        radius + 0.1f + groundCheckDistance, groundMask, QueryTriggerInteraction.Ignore)
-                    && center.collider != _capsule
+                if (WaterSurfaces.RaycastSolid(bottom + Vector3.up * 0.1f, Vector3.down, radius + 0.1f + groundCheckDistance,
+                        out RaycastHit center, groundMask, _capsule)
                     && Vector3.Angle(center.normal, Vector3.up) <= maxSlopeAngle)
                 {
                     _groundNormal = center.normal;
@@ -650,9 +769,9 @@ namespace LastTruck
             if (Physics.Raycast(foot + Vector3.up * stepHeight, dir, probe, groundMask, QueryTriggerInteraction.Ignore))
                 return;
 
-            // 턱 윗면 높이 찾기
+            // 턱 윗면 높이 찾기 (물 표면을 턱으로 잡아 물 위로 올라서지 않게)
             Vector3 down = foot + Vector3.up * stepHeight + dir * probe;
-            if (Physics.Raycast(down, Vector3.down, out RaycastHit top, stepHeight, groundMask, QueryTriggerInteraction.Ignore)
+            if (WaterSurfaces.RaycastSolid(down, Vector3.down, stepHeight, out RaycastHit top, groundMask, _capsule)
                 && Vector3.Angle(top.normal, Vector3.up) <= maxSlopeAngle)
             {
                 float rise = top.point.y - foot.y;

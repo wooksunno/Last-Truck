@@ -47,17 +47,7 @@ namespace CraftingSystem
         private float _difficulty;
         private LastTruck.FishingMinigameView _minigame;
 
-        private static readonly HashSet<Collider> WaterColliders = new HashSet<Collider>();
-        private static bool _waterScanned;
-
         public bool IsFishing => _state != State.Idle;
-
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics()
-        {
-            WaterColliders.Clear();
-            _waterScanned = false;
-        }
 
         private void Awake()
         {
@@ -73,31 +63,8 @@ namespace CraftingSystem
 
         // ------------------------------------------------------------------ 물 찾기
 
-        /// <summary>물 표면 콜라이더를 한 번 모은다 (이름/재질에 Water가 들어간 것). 콜라이더가 없는 물에는 얇은 트리거를 붙인다.</summary>
-        private static void ScanWater()
-        {
-            if (_waterScanned) return;
-            _waterScanned = true;
-            foreach (Renderer r in FindObjectsByType<Renderer>(FindObjectsSortMode.None))
-            {
-                if (r is ParticleSystemRenderer) continue;
-                string n = r.name;
-                string mat = r.sharedMaterial != null ? r.sharedMaterial.name : "";
-                bool water = n.Contains("Water") || mat.Contains("Water");
-                if (!water) continue;
-                Collider c = r.GetComponent<Collider>();
-                if (c == null)
-                {
-                    var box = r.gameObject.AddComponent<BoxCollider>();
-                    box.isTrigger = true;
-                    Vector3 size = r.transform.InverseTransformVector(r.bounds.size);
-                    box.size = new Vector3(Mathf.Abs(size.x), Mathf.Max(0.05f, Mathf.Abs(size.y)), Mathf.Abs(size.z));
-                    box.center = r.transform.InverseTransformPoint(r.bounds.center);
-                    c = box;
-                }
-                WaterColliders.Add(c);
-            }
-        }
+        /// <summary>물 표면 콜라이더 목록은 수영과 같이 쓴다 (LastTruck.WaterSurfaces).</summary>
+        private static void ScanWater() => LastTruck.WaterSurfaces.EnsureScanned();
 
         /// <summary>xz 위치의 맨 위 표면이 물이면 그 점을 돌려준다.</summary>
         private bool WaterAt(Vector3 xz, float refY, out Vector3 point)
@@ -109,7 +76,7 @@ namespace CraftingSystem
             foreach (RaycastHit h in hits)
             {
                 if (h.collider == null || h.collider.transform.IsChildOf(transform)) continue;
-                if (WaterColliders.Contains(h.collider))
+                if (LastTruck.WaterSurfaces.IsWater(h.collider))
                 {
                     if (h.distance < water) { water = h.distance; waterPoint = h.point; }
                 }

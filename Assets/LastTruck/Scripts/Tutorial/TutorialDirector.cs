@@ -17,13 +17,16 @@ namespace LastTruck
     ///
     /// 순서 (대부분 상황이 올 때 뜬다)
     ///   intro       게임 시작 직후: 목표(트럭 지키기) → 낮/밤 시계 → 조작 키
-    ///   wood        나무 가까이: E 꾹으로 베기, 돌도끼
+    ///   (길잡이)    인트로·둘러보기 뒤: 가까운 나무를 가리키며 "다가가 보세요" (게임을 멈추지 않는다)
+    ///   wood        나무에 윤곽선이 떴을 때: 윤곽선 = 지금 캘 수 있다 + E 꾹으로 베기
     ///   stone       돌 가까이: 나무 곡괭이가 있어야 캔다 + 도구별로 캘 수 있는 것 표
     ///   ore         광맥 가까이: 이 광석에 필요한 곡괭이
     ///   bag         처음 재료를 얻었을 때: 가방 칸 / 숫자 키 / Q 버리기
     ///   truck       트럭 가까이: Tab 트럭 메뉴
-    ///   truckTour   트럭 카드에서 Tab 뒤: 원형 메뉴 5칸(보관함/제작/도감/강화/도전과제)을 직접 들어가 보며 설명 (TutorialDirector.TruckTour.cs)
-    ///   process     도전과제 "모닥불 설치하기"를 깨면: 가공이 열렸다 → 가공 칸/탭으로 들어가 설명
+    ///   truckTour   트럭 카드에서 Tab 뒤: 원형 메뉴 4칸(보관함/도감/강화/도전과제)을 직접 들어가 보며 설명 (TutorialDirector.TruckTour.cs)
+    ///   craft       나무 곡괭이를 만들 재료가 모였을 때: Tab → 제작 → 나무 곡괭이 고르기 → 제작하기
+    ///   processNeed 원석(구리 등)을 처음 얻었는데 설비가 없을 때: 모닥불을 만들면 가공이 열려요
+    ///   process     모닥불(설비)을 처음 만들었을 때: 가공이 열렸다 → 가공 칸/탭으로 들어가 설명
     ///   nightSoon   첫 밤 직전: 트럭으로 돌아가 지키기
     /// </summary>
     public partial class TutorialDirector : MonoBehaviour
@@ -33,7 +36,7 @@ namespace LastTruck
         private const string PrefsPrefix = "tut_v1_";
         private const string PauseReason = "tutorial";
 
-        private static readonly string[] AllIds = { "intro", "wood", "stone", "ore", "bag", "truck", "truckWindow", "nightSoon", "truckTour", "processCard", "process" };
+        private static readonly string[] AllIds = { "intro", "wood", "stone", "ore", "bag", "truck", "truckWindow", "nightSoon", "truckTour", "craftCard", "craft", "processNeed", "processCard", "process" };
 
         private static TutorialDirector _instance;
 
@@ -177,14 +180,23 @@ namespace LastTruck
             GameObject player = CraftingSystem.GatherRules.Player;
             Vector3 pos = player.transform.position;
 
+            // 트럭 카드(→ 메뉴 둘러보기)가 먼저: 시작하자마자 트럭 옆에 있으니 거점부터 알려 준다
+            if (!Seen("truck"))
+            {
+                TruckInformation truck = Truck;
+                if (truck != null && HorizontalDistance(truck.transform.position, pos) < 9f) { Begin("truck", TruckPages()); return; }
+            }
+
             if (!Seen("bag") && ItemTotal() > _baselineItems && HotbarPanel() != null) { Begin("bag", BagPages()); return; }
+            if (TryStartCraft()) return;   // 가방 카드(첫 재료) 다음에
 
             if (!Seen("wood"))
             {
-                GatherableProp tree = NearestProp(pos, ItemIds.Wood, 7f);
-                if (tree != null) { Begin("wood", WoodPages(tree)); return; }
+                // 나무에 다가가 윤곽선이 뜬 순간 (= 지금 캘 수 있다)
+                if (GatherOutlineHighlighter.Active is GatherableProp tree && tree.ItemId == ItemIds.Wood && !tree.IsDone)
+                { Begin("wood", WoodPages(tree)); return; }
             }
-            if (!Seen("stone"))
+            if (!Seen("stone") && BestSlot(PickaxeFor(1)) >= 0)   // 곡괭이를 만든 뒤에 돌 가까이 가면
             {
                 GatherableProp rock = NearestProp(pos, ItemIds.Stone, 7f);
                 if (rock != null) { Begin("stone", StonePages(rock)); return; }
@@ -193,11 +205,6 @@ namespace LastTruck
             {
                 SpecialResourceNode ore = NearestOre(pos, 12f);
                 if (ore != null) { Begin("ore", OrePages(ore)); return; }
-            }
-            if (!Seen("truck"))
-            {
-                TruckInformation truck = Truck;
-                if (truck != null && HorizontalDistance(truck.transform.position, pos) < 9f) { Begin("truck", TruckPages()); return; }
             }
         }
 
@@ -230,6 +237,7 @@ namespace LastTruck
 
         private void End()
         {
+            LastTruckHud.HighlightKeys();   // 기본 조작에서 반짝이던 키캡 끄기
             if (_pausedGame) LastTruck.Networking.NetworkPause.End(PauseReason);
             _pausedGame = false;
             if (_uiMove != null) _uiMove.IsUIOpen = _prevUiOpen || GamePopupOpen;
@@ -275,14 +283,49 @@ namespace LastTruck
                     body = "화면 위 시계가 남은 낮 시간을 알려 줘요.\n시계가 다 돌면 밤이 시작되고,\n좀비가 트럭을 노리고 몰려와요.",
                     target = () => UiRect(LastTruckHud.Badge),
                 },
+                // 기본 조작: 화면 오른쪽 키 안내를 줄별로 강조하며 (그 키캡도 금빛으로 반짝인다)
                 new TutorialOverlay.Page
                 {
-                    title = "기본 조작",
-                    body = K("W A S D") + " 이동   " + K("Shift") + " 달리기   " + K("Space") + " 점프\n"
-                         + K("왼쪽 클릭") + " 공격·도구 사용   " + K("E 꾹") + " 채집\n"
-                         + K("Tab") + " 트럭 메뉴 (트럭 근처)   " + K("Esc") + " 설정",
+                    title = "움직이기",
+                    body = "화면 오른쪽에 늘 키 안내가 있어요.\n" + K("W A S D") + "로 걷고, " + K("Shift") + "를 누른 채면 달려요.\n" + K("Space") + "로 뛰어올라요.",
+                    target = () => KeyRowsRect("WASD", "Shift", "Space"),
+                    avoid = () => KeyRowsRect("WASD", "Shift", "Space", "E", "클릭", "Tab", "B", "M", "J", "K"),   // 카드는 키 안내 전체의 왼쪽에 (안내를 가리지 않게)
+                    onShow = () => LastTruckHud.HighlightKeys("WASD", "Shift", "Space"),
+                    keys = new[] { KeyCode.W, KeyCode.A, KeyCode.S, KeyCode.D }, keyCap = "W A S D", keyHint = "아무 방향키나 눌러 보기",
+                },
+                new TutorialOverlay.Page
+                {
+                    title = "채집과 공격",
+                    body = K("E") + "를 꾹 누르고 있으면 나무·돌·광석을 캐요.\n" + K("왼쪽 클릭") + "으로 공격하거나\n손에 든 도구·아이템을 써요.",
+                    target = () => KeyRowsRect("E", "클릭"),
+                    avoid = () => KeyRowsRect("WASD", "Shift", "Space", "E", "클릭", "Tab", "B", "M", "J", "K"),   // 카드는 키 안내 전체의 왼쪽에 (안내를 가리지 않게)
+                    onShow = () => LastTruckHud.HighlightKeys("E", "클릭"),
+                    keys = new[] { KeyCode.E }, keyCap = "E", keyHint = "눌러서 계속  ▶",
+                },
+                new TutorialOverlay.Page
+                {
+                    title = "메뉴 키",
+                    body = K("Tab") + " 트럭 메뉴 (트럭 근처에서)   " + K("B") + " 배낭\n" + K("M") + " 지도   " + K("J") + " 임무 확인   " + K("K") + " 생존 임무\n"
+                         + "잊어버려도 오른쪽 키 안내를 보면 돼요.",
+                    target = () => KeyRowsRect("Tab", "B", "M", "J", "K"),
+                    avoid = () => KeyRowsRect("WASD", "Shift", "Space", "E", "클릭", "Tab", "B", "M", "J", "K"),   // 카드는 키 안내 전체의 왼쪽에 (안내를 가리지 않게)
+                    onShow = () => LastTruckHud.HighlightKeys("Tab", "B", "M", "J", "K"),
                 },
             };
+        }
+
+        /// <summary>오른쪽 키 안내에서 이 키들의 줄을 모두 감싸는 곳 (화면 비율).</summary>
+        private static Rect? KeyRowsRect(params string[] keys)
+        {
+            Rect? all = null;
+            foreach (string k in keys)
+            {
+                Rect? r = UiRect(LastTruckHud.KeyHintRow(k));
+                if (!r.HasValue) continue;
+                all = all.HasValue ? Rect.MinMaxRect(Mathf.Min(all.Value.xMin, r.Value.xMin), Mathf.Min(all.Value.yMin, r.Value.yMin),
+                                                     Mathf.Max(all.Value.xMax, r.Value.xMax), Mathf.Max(all.Value.yMax, r.Value.yMax)) : r;
+            }
+            return all;
         }
 
         private List<TutorialOverlay.Page> WoodPages(GatherableProp tree)
@@ -293,7 +336,8 @@ namespace LastTruck
                 new TutorialOverlay.Page
                 {
                     title = "나무 베기",
-                    body = "나무 앞에서 " + K("E") + "를 꾹 누르고 있으면 베어져요.\n맨손으로도 되지만 " + H("돌도끼") + "를 들면 훨씬 빨라요.\n나무는 거의 모든 제작에 들어가는 재료예요.",
+                    body = "나무 둘레에 " + H("하얀 테두리") + "가 빛나죠?\n테두리가 빛나면 " + H("지금 캘 수 있다") + "는 뜻이에요.\n(맞는 도구가 없으면 빛나지 않아요)\n"
+                         + K("E") + "를 꾹 누르고 있으면 베어져요. " + H("돌도끼") + "를 들면 훨씬 빨라요.",
                     rows = new List<TutorialOverlay.Row>
                     {
                         RowOf(c, ItemIds.Wood, null, "맨손으로 채집"),
@@ -406,11 +450,17 @@ namespace LastTruck
                 new TutorialOverlay.Page
                 {
                     title = "가방",
-                    body = "모은 재료는 아래 가방 칸에 들어가요.\n" + K("1") + " ~ " + K(slots.ToString()) + " 숫자 키로 손에 들 칸을 고르고,\n" + K("Q") + "로 버릴 수 있어요.\n"
-                         + "가방이 차면 트럭 " + H("보관함") + "에 맡겨 두세요.",
+                    body = "모은 재료는 아래 가방 칸에 들어가요.\n" + K("1") + " ~ " + K(slots.ToString()) + " 숫자 키로 손에 들 칸을 고르고,\n" + K("Q") + "로 버릴 수 있어요.",
                     target = () => UiRect(HotbarPanel()),
                     // 숫자 키는 가방(PlayerInventory)이 직접 받아 칸을 고른다 — 카드는 넘기기만
                     keys = NumberKeys(slots), keyCap = "1 ~ " + slots, keyHint = "아무 숫자나 눌러서 칸 골라 보기",
+                },
+                new TutorialOverlay.Page
+                {
+                    title = "트럭 보관함에 넣기",
+                    body = "캔 재료는 트럭 " + H("보관함") + "에 넣어 둘 수 있어요.\n트럭 옆에서 " + K("Tab") + " → " + H("보관함") + "을 열고 가방 칸을 누르면 들어가요.\n"
+                         + "가방 칸이 모자랄 때 맡겨 두세요. " + H("제작") + "할 때는 보관함 재료도 같이 써요.",
+                    target = Focus(() => Truck != null ? Truck.gameObject : null),
                 },
             };
         }

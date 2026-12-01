@@ -58,6 +58,8 @@ namespace LastTruck
             public string tag;
             /// <summary>카드가 덮으면 안 되는 곳 (화면 비율). 있으면 카드를 그 왼쪽/오른쪽에 둔다 (원형 메뉴 바퀴 등).</summary>
             public Func<Rect?> avoid;
+            /// <summary>이 장이 보일 때 할 일 (오른쪽 키 안내의 키캡 반짝이기 등).</summary>
+            public Action onShow;
         }
 
         private static readonly KeyCode[] DefaultKeys = { KeyCode.Space, KeyCode.Return, KeyCode.KeypadEnter };
@@ -398,6 +400,7 @@ namespace LastTruck
             _title.text = p.title ?? "";
             _tag.text = p.tag ?? "튜토리얼";
             _card.style.width = p.avoid != null ? 520f : CardWidth;   // 바퀴 옆에 들어가게 좁게
+            if (p.onShow != null) { try { p.onShow(); } catch (Exception e) { Debug.LogException(e); } }
             _body.text = p.body ?? "";
             _body.style.display = string.IsNullOrEmpty(p.body) ? DisplayStyle.None : DisplayStyle.Flex;
 

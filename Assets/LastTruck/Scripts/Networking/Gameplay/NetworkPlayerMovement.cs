@@ -69,6 +69,29 @@ namespace LastTruck.Networking
         [Networked] private NetworkButtons PreviousButtons { get; set; }
         [Networked] private int JumpCount { get; set; }
 
+        [Header("물 / 수영")]
+        [Tooltip("발이 물 표면 아래로 이만큼(m) 넘게 잠기면 수영을 시작한다 (캐릭터 키 약 1.4m, 가슴 높이).")]
+        [SerializeField] private float swimEnterDepth = 0.95f;
+        [Tooltip("수영 중 발이 이만큼(m)보다 덜 잠기면(바닥이 얕아지면) 다시 걷는다.")]
+        [SerializeField] private float swimExitDepth = 0.72f;
+        [Tooltip("제자리 헤엄칠 때 발이 물 표면 아래 있을 높이 (m). 클수록 몸이 깊이 잠긴다.")]
+        [SerializeField] private float swimFloatDepth = 1.0f;
+        [Tooltip("앞으로 헤엄칠 때(몸이 눕는다) 발 기준 높이 (m).")]
+        [SerializeField] private float swimFloatDepthMoving = 0.9f;
+        [Tooltip("헤엄 속도 = 달리기 속도 × 이 값.")]
+        [SerializeField] private float swimSpeedMultiplier = 0.62f;
+        [Tooltip("Shift(빠른 헤엄)일 때 추가 배율.")]
+        [SerializeField] private float swimSprintMultiplier = 1.4f;
+        [Tooltip("물속에서는 가속/감속이 이만큼 느리다 (물의 저항감, 멈출 때 살짝 미끄러진다).")]
+        [SerializeField] private float swimAccelScale = 0.45f;
+        [Tooltip("발이 이만큼(m) 넘게 잠기면 물을 헤치며 걷는다 (느려짐).")]
+        [SerializeField] private float wadeDepth = 0.35f;
+        [Tooltip("물을 헤치며 걸을 때 속도 배율.")]
+        [SerializeField] private float wadeSpeedMultiplier = 0.78f;
+
+        /// <summary>지금 헤엄치는 중인가 (호스트가 정하고 모두에게 동기화 → 모든 화면에서 수영 모션).</summary>
+        [Networked] public NetworkBool IsSwimming { get; set; }
+
         [Header("튕겨 나가기 (달리는 트럭에서 내릴 때)")]
         [Tooltip("땅에서 튕겨 나가는 속도가 줄어드는 정도 (m/s²). 작을수록 멀리 미끄러진다.")]
         [SerializeField] private float flingGroundDecel = 11f;
@@ -207,6 +230,7 @@ namespace LastTruck.Networking
             }
             _shownJumpCount = JumpCount; // 늦게 보이기 시작한 사람이 지난 점프를 다시 재생하지 않게
             TruckStabilizer.IgnoreCharacter(gameObject);   // 트럭이 캐릭터를 밟거나 겹쳐서 튕겨 날아가지 않게
+            _swim = SwimPresenter.For(gameObject);   // 물 표면을 밟지 않고 물속으로 들어간다 (충돌 끄기 + 수영 연출)
         }
 
         #endregion
@@ -264,10 +288,15 @@ namespace LastTruck.Networking
             }
             SetSeatedCollision(false);
 
+            // 물: 발이 물 표면 아래 얼마나 잠겼나. 깊으면 수영 (호스트와 내 컴퓨터가 같은 위치로 같은 값을 계산한다).
+            // 들어갈 때(0.95m)와 나올 때(0.72m) 기준을 달리 해서 물가에서 수영/걷기가 깜빡이지 않게 한다.
+            float waterDepth = WaterSurfaces.Depth(transform.position, out float waterSurfaceY);
+            IsSwimming = IsSwimming ? waterDepth > swimExitDepth : waterDepth > swimEnterDepth;
+
             if (!hasInput || !CanControl)
             {
-                // 입력이 없거나(참가자 로딩 중 등) 조작할 수 없는 상태: 중력만 적용하고 멈춰 세운다.
-                StandStill();
+                // 입력이 없거나(참가자 로딩 중 등) 조작할 수 없는 상태: 중력만 적용하고 멈춰 세운다 (물속이면 떠 있는다).
+                StandStill(waterSurfaceY);
                 UpdateFallRecovery();
                 return;
             }
@@ -282,6 +311,8 @@ namespace LastTruck.Networking
             // 활 차징/화염 분사 중 감속 등 PlayerMove 속도 배율은 입력에 실려 온다 (0이면 1로 본다).
             float speedMultiplier = input.SpeedMultiplier > 0f ? Mathf.Min(input.SpeedMultiplier, 2f) : 1f;
             float speed = MoveSpeed * (walking ? sprintSpeedMultiplier : 1f) * speedMultiplier;
+            if (IsSwimming) speed = MoveSpeed * swimSpeedMultiplier * (walking ? swimSprintMultiplier : 1f) * speedMultiplier;
+            else if (waterDepth > wadeDepth) speed *= wadeSpeedMultiplier;   // 물을 헤치며 걷기
             speed *= AllyApproachSpeedMultiplier(direction);   // 간호사 능력 (다른 캐릭터는 항상 1)
 
             // 수평 속도: 목표 속도까지 짧게(약 0.1초) 가속/감속한다. 예전에는 키를 누르는 즉시 최고 속도, 떼는 즉시 정지라
@@ -293,6 +324,7 @@ namespace LastTruck.Networking
             bool speedingUp = targetVel.sqrMagnitude > moveVel.sqrMagnitude + 0.01f;
             bool reversing = moveVel.sqrMagnitude > 1f && targetVel.sqrMagnitude > 0.01f && Vector3.Dot(moveVel, targetVel) < 0f;
             float rate = (reversing ? moveTurnDeceleration : speedingUp ? moveAcceleration : moveDeceleration) * Runner.DeltaTime;
+            if (IsSwimming) rate *= swimAccelScale;   // 물의 저항: 천천히 붙고 멈출 때 살짝 미끄러진다
             moveVel = Vector3.MoveTowards(moveVel, targetVel, rate);
             MoveVel = moveVel;
             Vector3 velocity = _controller.Velocity;
@@ -322,17 +354,26 @@ namespace LastTruck.Networking
             // 공중에서도 점프 속도보다 빠르게 올라가지 못하게 한다.
             // (isGrounded는 경사면에서 가끔 false가 되므로, 발 바로 밑에 바닥이 있는지도 같이 본다. 방금 점프했을 때는 건드리지 않는다.)
             bool justJumped = _lastJumpTick != 0 && Runner.Tick - _lastJumpTick < 12;
-            bool onGround = _controller.Grounded ||
-                            Physics.Raycast(transform.position + Vector3.up * 0.2f, Vector3.down, 0.45f, ~0, QueryTriggerInteraction.Ignore);
-            velocity.y = Mathf.Min(velocity.y, (onGround && !justJumped) ? 0f : jumpImpulse);
+            if (IsSwimming && !justJumped)
+            {
+                // 수영: 중력 대신 물 표면 근처에 떠 있도록 위아래 속도를 맞춘다 (높은 데서 뛰어들면 잠깐 잠겼다가 떠오른다)
+                velocity.y = SwimVerticalVelocity(velocity.y, waterSurfaceY, moveVel.sqrMagnitude > 0.25f);
+            }
+            else
+            {
+                bool onGround = _controller.Grounded ||
+                                WaterSurfaces.RaycastSolid(transform.position + Vector3.up * 0.2f, Vector3.down, 0.45f, out _);
+                velocity.y = Mathf.Min(velocity.y, (onGround && !justJumped) ? 0f : jumpImpulse);
+            }
             _controller.Velocity = velocity;
 
-            // 점프: 이번 틱에 새로 눌렸고 땅에 있으면
+            // 점프: 이번 틱에 새로 눌렸고 땅에 있으면 (헤엄 중에는 물가 바로 앞에서만 → 뭍으로 뛰어오르기)
             bool jumpPressed = input.Buttons.WasPressed(PreviousButtons, NetworkInputButton.Jump);
             PreviousButtons = input.Buttons;
-            if (jumpPressed && _controller.Grounded)
+            bool swimJump = IsSwimming && jumpPressed && NearBank();
+            if (jumpPressed && (_controller.Grounded || swimJump))
             {
-                _controller.Jump();
+                _controller.Jump(swimJump);
                 _lastJumpTick = Runner.Tick;
                 JumpCount++;
             }
@@ -365,6 +406,8 @@ namespace LastTruck.Networking
         private void UpdateFallRecovery()
         {
             if (!Object.HasStateAuthority || _controller == null) return;
+
+            if (IsSwimming) { _airTime = 0f; return; }   // 헤엄치는 동안은 떨어지는 게 아니다 (바닥 없는 바다 포함)
 
             if (_controller.Grounded)
             {
@@ -425,16 +468,33 @@ namespace LastTruck.Networking
             if (_characterController.detectCollisions != detect) _characterController.detectCollisions = detect;
         }
 
-        private void StandStill()
+        private void StandStill(float waterSurfaceY)
         {
             Vector3 idle = _controller.Velocity;
             idle.x = 0f;
             idle.z = 0f;
+            if (IsSwimming) idle.y = SwimVerticalVelocity(idle.y, waterSurfaceY, false);
             MoveVel = Vector3.zero;
             _controller.Velocity = idle;
             _controller.Move(Vector3.zero);
             IsWalking = false;
         }
+
+        /// <summary>
+        /// 헤엄칠 때 위아래 속도: 발이 물 표면 아래 정해진 깊이에 오도록 부드럽게 끌어당긴다.
+        /// NetworkCharacterController.Move가 중력을 더하므로 그만큼 미리 빼 둔다.
+        /// </summary>
+        private float SwimVerticalVelocity(float currentY, float surfaceY, bool moving)
+        {
+            float targetY = surfaceY - (moving ? swimFloatDepthMoving : swimFloatDepth);
+            float want = Mathf.Clamp((targetY - transform.position.y) * 3f, -2.5f, 2f);
+            float vy = Mathf.MoveTowards(currentY, want, 16f * Runner.DeltaTime);
+            return vy - _controller.gravity * Runner.DeltaTime;
+        }
+
+        /// <summary>헤엄치다 바로 앞에 뭍(물가 턱)이 있는가 → Space로 뛰어오를 수 있다.</summary>
+        private bool NearBank() =>
+            WaterSurfaces.NearBank(transform.position, transform.forward, _characterController != null ? _characterController.radius : 0.5f);
 
         #endregion
 
@@ -507,6 +567,9 @@ namespace LastTruck.Networking
             Vector2 target = new Vector2(
                 Mathf.Clamp(forwardAccel * 0.12f, -7f, 7f) + speed01 * 3f,       // 달리는 동안 살짝 앞으로 숙인 자세
                 Mathf.Clamp(-yawRate * 0.02f * speed01, -10f, 10f));
+
+            // 헤엄칠 때는 가속 기울기를 끈다 (몸 눕히기는 SwimPresenter가 한다)
+            if (!seated && Object != null && Object.IsValid && IsSwimming) target = new Vector2(0f, target.y * 0.5f);
             _lean = Vector2.Lerp(_lean, target, 1f - Mathf.Exp(-10f * dt));
             _leanBody.localRotation = _leanBase * Quaternion.Euler(_lean.x, 0f, _lean.y);
         }
@@ -539,18 +602,20 @@ namespace LastTruck.Networking
 
             bool alive = (_health == null || !_health.IsDead) && !NetworkTruck.IsSeated(Object.InputAuthority);
             bool moving = alive && HorizontalSpeed > runAnimationThreshold;
-            _animator.SetBool(IsRunHash, moving);
+            bool swimming = alive && IsSwimming;
+            _animator.SetBool(IsRunHash, moving && !swimming);
             _animator.SetBool(IsWalkHash, false);   // Shift는 이제 느린 걷기가 아니라 달리기라 걷기 애니메이션은 쓰지 않는다
 
             // 달리기(Shift): IsWalking은 이제 "달리는 중"이다. 더 빠른 달리기 모션이 있으면 그것을, 없으면 같은 모션을 빠르게 재생한다.
             // Shift 연타에도 모션이 뒤집히지 않게 상태를 잠깐 유지하고, 재생 속도도 부드럽게 바꾼다.
-            bool sprinting = _sprintGate.Update(moving && IsWalking) && moving;
+            bool sprinting = _sprintGate.Update(moving && IsWalking && !swimming) && moving && !swimming;
             _animator.SetBool(IsSprintHash, sprinting);
             if (_hasRunAnimMul < 0) _hasRunAnimMul = HasAnimatorParam(RunAnimMulHash) ? 1 : 0;
             if (_hasRunAnimMul == 1)
             {
                 // 달리기 상태에만 재생 배율을 건다 (발이 실제 이동 속도로 땅을 밀게 → 미끄러지지 않게).
                 // 애니메이터 전체 속도는 1로 둬서 공격/피격 동작은 원래 빠르기로.
+                // (헤엄칠 때는 아래 SwimPresenter가 팔 젓는 빠르기로 덮어쓴다)
                 float ground = (sprinting ? sprintClipGroundSpeed : runClipGroundSpeed) * Mathf.Max(0.1f, _animator.transform.lossyScale.y);
                 float target = moving ? Mathf.Clamp(HorizontalSpeed / Mathf.Max(0.1f, ground), runAnimMulRange.x, runAnimMulRange.y) : 1f;
                 _runAnimMul = Mathf.MoveTowards(_runAnimMul, target, 6f * Time.deltaTime);
@@ -562,13 +627,20 @@ namespace LastTruck.Networking
                 _animator.speed = _sprintGate.StepAnimSpeed(sprinting, Time.deltaTime);
             }
 
-            // 달리는 동안 발밑에 먼지가 인다 (다른 사람 캐릭터도 같이 보인다)
-            if (sprinting && _controller != null && _controller.Grounded && Time.time >= _nextDustTime)
+            // 수영 연출: 수영 모션·몸 눕히기·물결 (모든 화면, SwimPresenter)
+            if (_swim == null) _swim = SwimPresenter.For(gameObject);
+            _swim.Drive(alive, swimming, HorizontalSpeed, _controller != null ? _controller.Velocity.y : 0f,
+                        _jumpAnimStart >= 0f && Time.time - _jumpAnimStart < 0.6f);
+
+            // 달리는 동안 발밑에 먼지가 인다 (다른 사람 캐릭터도 같이 보인다). 물에서는 대신 물결이 인다.
+            if (sprinting && _swim.Depth < 0.05f && _controller != null && _controller.Grounded && Time.time >= _nextDustTime)
             {
                 _nextDustTime = Time.time + 0.18f;
                 MovementDust.SprintPuff(transform.position, transform.forward);
             }
         }
+
+        private SwimPresenter _swim;
 
         private static readonly int JumpLandHash = Animator.StringToHash("jumpLand");
         private static readonly int RunAnimMulHash = Animator.StringToHash("RunAnimMul");

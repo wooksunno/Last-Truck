@@ -27,6 +27,15 @@ namespace CraftingSystem
         private readonly List<GameObject> _hulls = new List<GameObject>();
         private readonly List<Renderer> _hullRenderers = new List<Renderer>();
         private Material _material;
+
+        private static GatherOutlineHighlighter _instance;
+
+        /// <summary>지금 윤곽선이 그려진 대상 (없으면 null). 튜토리얼이 "테두리가 빛나면 캘 수 있어요"를 그 순간에 알려 줄 때 쓴다.</summary>
+        public static IGatherOutline Active =>
+            _instance != null && _instance._hulls.Count > 0 && _instance._current is Component c && c != null ? _instance._current : null;
+
+        private void Awake() { _instance = this; }
+
         private static readonly int ColorId = Shader.PropertyToID("_Color");
         private static readonly int CenterId = Shader.PropertyToID("_Center");
         private static readonly int WidthId = Shader.PropertyToID("_Width");
