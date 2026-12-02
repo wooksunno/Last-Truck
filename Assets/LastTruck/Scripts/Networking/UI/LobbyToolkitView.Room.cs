@@ -105,7 +105,7 @@ namespace LastTruck.Networking
             var bottom = Box("mn-room-bottom");
             _roomStatus = L("", "mn-status");
             bottom.Add(_roomStatus);
-            _leaveBtn = Btn("방 나가기", () => { if (_launcher != null) _launcher.RequestLeaveSession(); }, "red");
+            _leaveBtn = Btn("방 나가기", ConfirmLeaveRoom, "red");
             _leaveBtn.style.marginBottom = 16;
             bottom.Add(_leaveBtn);
             _startBtn = Btn("게임 시작", () => { if (_launcher != null) _launcher.StartGameAsHost(); }, "primary", null, true);
@@ -237,6 +237,19 @@ namespace LastTruck.Networking
                 _readyBtn.EnableInClassList("mn-btn--primary", !ready);
                 _roomStatus.text = ready ? "방장이 게임을 시작하기를 기다리는 중..." : "준비 버튼을 눌러 주세요.";
             }
+        }
+
+        /// <summary>[방 나가기]: 한 번 묻고 나간다 (다른 사람이 있는 방의 방장은 GameLauncher가 "방이 사라진다" 경고를 띄운다).</summary>
+        private void ConfirmLeaveRoom()
+        {
+            if (_launcher == null || _launcher.State != LauncherState.InRoom) return;
+            if (_launcher.IsHost && _launcher.RoomPlayerCount > 1)
+            {
+                _launcher.RequestLeaveSession();
+                return;
+            }
+            SystemUI.Confirm("방 나가기", "방에서 나가시겠습니까?",
+                () => { if (_launcher != null) _launcher.RequestLeaveSession(); }, null, "나가기", "취소");
         }
 
         private void OnReadyClicked()

@@ -40,6 +40,10 @@ namespace LastTruck.Networking
         private int _captureFrame;
         private bool _captureJustEnded;
         private static KeyCode[] _allKeys;
+        private readonly Dictionary<GameAction, int> _keyCategoryOf = new Dictionary<GameAction, int>();
+        private readonly Button[] _keyCatButtons = new Button[5];
+        private readonly VisualElement[] _keyCatPages = new VisualElement[5];
+        private int _keyCat;
 
         // 닉네임
         private TextField _nickField;
@@ -152,33 +156,177 @@ namespace LastTruck.Networking
             return row;
         }
 
+        // 조작키 탭: 행동 이름은 설정 창에 맞게 짧게 다시 붙인다.
+        private static readonly Dictionary<GameAction, string> KeyLabels = new Dictionary<GameAction, string>
+        {
+            { GameAction.MoveForward, "앞으로" },
+            { GameAction.MoveBack, "뒤로" },
+            { GameAction.MoveLeft, "왼쪽" },
+            { GameAction.MoveRight, "오른쪽" },
+            { GameAction.Sprint, "달리기" },
+            { GameAction.Jump, "점프 · 트럭 브레이크" },
+            { GameAction.Interact, "상호작용 · 채집 · 탑승" },
+            { GameAction.Reload, "재장전 · 탄환 만들기" },
+            { GameAction.Inventory, "트럭 메뉴" },
+            { GameAction.Backpack, "배낭" },
+            { GameAction.TruckLight, "라이트 켜기/끄기" },
+            { GameAction.DriverSeat, "운전석으로 이동" },
+            { GameAction.Turret, "포탑 타기/내리기" },
+            { GameAction.Chat, "채팅" },
+        };
+
+        /// <summary>조작키 분류 (위쪽 버튼 하나 = 분류 하나). 고른 분류의 키만 아래에 보인다.</summary>
+        private static readonly string[] KeyCategoryNames = { "이동", "행동", "트럭", "퀵슬롯", "기타" };
+        private static readonly string[] KeyCategoryEnglish = { "MOVE", "ACTION", "TRUCK", "QUICK SLOT", "SYSTEM" };
+
         private VisualElement BuildKeysPage()
         {
             var page = Box("mn-keys");
-            var left = Box("mn-keycol");
-            left.AddToClassList("mn-well");
-            var right = Box("mn-keycol");
-            right.AddToClassList("mn-well");
-            right.AddToClassList("mn-keycol--right");
-            page.Add(left);
-            page.Add(right);
+            var main = Box("mn-keymain");
+            page.Add(main);
 
-            int i = 0;
-            foreach (KeyBindings.ActionInfo info in KeyBindings.Rebindable)
+            // 분류 버튼 줄
+            var cats = Box("mn-keycats");
+            for (int i = 0; i < KeyCategoryNames.Length; i++)
             {
-                GameAction action = info.Action;
-                var row = Box("mn-keyrow");
-                if (i % 2 == 1) row.AddToClassList("mn-keyrow--alt");
-                row.Add(L(info.Label, "mn-keyrow-label"));
-                var btn = Btn("", () => BeginCapture(action), null, null, false, "mn-keybtn");
-                btn.Add(L("", "mn-btn-text", FontKind.Heavy));
-                btn.RemoveFromClassList("mn-btn--icononly");
-                row.Add(btn);
-                (i < 11 ? left : right).Add(row);   // 왼쪽 11줄 / 오른쪽 나머지
-                _keyRows[action] = (row, btn);
-                i++;
+                int index = i;
+                _keyCatButtons[i] = Btn(KeyCategoryNames[i], () => SelectKeyCategory(index), null, null, false, "mn-keycat");
+                cats.Add(_keyCatButtons[i]);
             }
+            main.Add(cats);
+
+            // 분류별 카드 (한 번에 하나만 보임)
+            for (int i = 0; i < KeyCategoryNames.Length; i++)
+            {
+                _keyCatPages[i] = KeyCard(main, KeyCategoryNames[i], KeyCategoryEnglish[i]);
+                _keyCatPages[i].AddToClassList("mn-keycard--page");
+            }
+
+            VisualElement move = _keyCatPages[0];
+            foreach (GameAction a in new[] { GameAction.MoveForward, GameAction.MoveBack, GameAction.MoveLeft, GameAction.MoveRight, GameAction.Sprint, GameAction.Jump })
+                KeyRow(move, a, 0);
+
+            VisualElement act = _keyCatPages[1];
+            KeyRow(act, GameAction.Interact, 1);
+            FixedKeyRow(act, "공격 · 사용", KeyCode.Mouse0);
+            KeyRow(act, GameAction.Reload, 1);
+            KeyRow(act, GameAction.Inventory, 1);
+            KeyRow(act, GameAction.Backpack, 1);
+
+            VisualElement truck = _keyCatPages[2];
+            foreach (GameAction a in new[] { GameAction.TruckLight, GameAction.DriverSeat, GameAction.Turret })
+                KeyRow(truck, a, 2);
+
+            // 퀵슬롯: 4칸 x 2줄
+            var grid = Box("mn-keygrid");
+            for (int i = 0; i < 8; i++)
+            {
+                GameAction action = KeyBindings.QuickSlot(i);
+                var cell = Box("mn-keycell");
+                cell.Add(L($"{i + 1}번 칸", "mn-keycell-label"));
+                Button cap = KeyCap(action);
+                cap.AddToClassList("mn-keycap--small");
+                cell.Add(cap);
+                grid.Add(cell);
+                _keyRows[action] = (cell, cap);
+                _keyCategoryOf[action] = 3;
+            }
+            _keyCatPages[3].Add(grid);
+
+            VisualElement etc = _keyCatPages[4];
+            KeyRow(etc, GameAction.Chat, 4);
+            FixedKeyRow(etc, "메뉴 · 뒤로", KeyCode.Escape);
+            FixedKeyRow(etc, "네트워크 정보", KeyCode.F3);
+
+            // 오른쪽: 도움말 (항상 보임)
+            var side = Box("mn-keyside");
+            page.Add(side);
+            var help = KeyCard(side, "바꾸는 법", "HOW TO");
+            help.Add(L("1. 위에서 분류를 고르세요.\n2. 바꿀 키 칸을 누르세요.\n3. 새 키나 마우스 버튼을 누르세요.\n4. [적용]을 누르면 저장돼요.", "mn-keyhelp"));
+            help.Add(L("· Esc = 바꾸기 취소\n· 이미 쓰는 키를 고르면 두 키가 서로 바뀌어요\n· 회색 칸은 바꿀 수 없는 키예요\n· 마우스 버튼은 그림으로 보여요\n  (노란색 = 그 버튼)", "mn-keyhelp mn-dimtext"));
             return page;
+        }
+
+        /// <summary>제목이 붙은 어두운 카드 (조작키 묶음 하나).</summary>
+        private static VisualElement KeyCard(VisualElement parent, string title, string english)
+        {
+            var card = Box("mn-keycard");
+            var head = Box("mn-keycard-head");
+            head.Add(L(title, "mn-keycard-title", FontKind.Heavy));
+            head.Add(L(english, "mn-keycard-en", FontKind.Stencil));
+            card.Add(head);
+            parent.Add(card);
+            return card;
+        }
+
+        private void KeyRow(VisualElement card, GameAction action, int category)
+        {
+            var row = Box("mn-keyrow");
+            string label = KeyLabels.TryGetValue(action, out string l) ? l : KeyBindings.InfoOf(action).Label;
+            row.Add(L(label, "mn-keyrow-label"));
+            Button cap = KeyCap(action);
+            row.Add(cap);
+            card.Add(row);
+            _keyRows[action] = (row, cap);
+            _keyCategoryOf[action] = category;
+        }
+
+        private static void FixedKeyRow(VisualElement card, string label, KeyCode key)
+        {
+            var row = Box("mn-keyrow");
+            row.Add(L(label, "mn-keyrow-label mn-dimtext"));
+            var cap = Box("mn-keycap");
+            cap.AddToClassList("mn-keycap--fixed");
+            cap.Add(Box("mn-keycap-icon"));
+            cap.Add(L("", "mn-keycap-text", FontKind.Heavy));
+            SetKeyFace(cap, key, false);
+            row.Add(cap);
+            card.Add(row);
+        }
+
+        /// <summary>키보드 키 모양 버튼. 누르면 새 키를 기다린다. 마우스 버튼이면 글자 대신 마우스 그림을 보여 준다.</summary>
+        private Button KeyCap(GameAction action)
+        {
+            var cap = new Button(() => BeginCapture(action)) { text = string.Empty, focusable = false };
+            cap.AddToClassList("mn-keycap");
+            cap.Add(Box("mn-keycap-icon"));
+            cap.Add(L("", "mn-keycap-text", FontKind.Heavy));
+            return cap;
+        }
+
+        /// <summary>마우스 버튼 → 그림 이름 (USS 클래스). 그림이 없는 버튼이면 null (글자로 표시).</summary>
+        private static string MouseIconClass(KeyCode key)
+        {
+            switch (key)
+            {
+                case KeyCode.Mouse0: return "mn-mouse--left";
+                case KeyCode.Mouse1: return "mn-mouse--right";
+                case KeyCode.Mouse2: return "mn-mouse--wheel";
+                case KeyCode.Mouse3: return "mn-mouse--back";    // 엄지 뒤 = 마우스 4
+                case KeyCode.Mouse4: return "mn-mouse--front";   // 엄지 앞 = 마우스 5
+                default: return null;
+            }
+        }
+
+        private static readonly string[] MouseIconClasses = { "mn-mouse--left", "mn-mouse--right", "mn-mouse--wheel", "mn-mouse--back", "mn-mouse--front" };
+
+        /// <summary>키 칸 겉모습: 마우스 그림 또는 키 이름 글자. waiting이면 "키 입력...".</summary>
+        private static void SetKeyFace(VisualElement cap, KeyCode key, bool waiting)
+        {
+            VisualElement icon = cap.Q(className: "mn-keycap-icon");
+            Label text = cap.Q<Label>(className: "mn-keycap-text");
+            string iconClass = waiting ? null : MouseIconClass(key);
+            if (icon != null)
+            {
+                foreach (string c in MouseIconClasses) icon.EnableInClassList(c, c == iconClass);
+                icon.style.display = iconClass != null ? DisplayStyle.Flex : DisplayStyle.None;
+            }
+            if (text != null)
+            {
+                text.text = waiting ? "키 입력..." : KeyBindings.DisplayName(key);
+                text.style.display = iconClass != null ? DisplayStyle.None : DisplayStyle.Flex;
+            }
+            cap.tooltip = iconClass != null ? KeyBindings.DisplayName(key) : string.Empty;
         }
 
         private VisualElement BuildNicknamePage()
@@ -216,6 +364,7 @@ namespace LastTruck.Networking
             RefreshSoundPage();
             RefreshDisplayPage();
             RefreshKeysPage();
+            SelectKeyCategory(_keyCat);
             SelectTab(0);
             Show(_settingsDim, true);
             _settingsDim.BringToFront();
@@ -243,7 +392,7 @@ namespace LastTruck.Networking
             {
                 case 0: _setFootText.text = "슬라이더를 움직이면 바로 들려요. [적용]을 눌러야 저장돼요."; break;
                 case 1: _setFootText.text = "해상도와 화면 모드는 실행 파일(빌드)에서 적용돼요."; break;
-                case 2: _setFootText.text = "키 버튼을 누른 뒤 새 키를 누르세요 · Esc: 취소 · 이미 쓰는 키면 두 키가 서로 바뀌어요 · 공격(마우스 왼쪽) / ESC / F3는 고정"; break;
+                case 2: _setFootText.text = "[기본값]은 모든 분류의 조작키를 처음 상태로 되돌려요."; break;
                 default: _setFootText.text = "[적용]을 누르면 저장돼요."; break;
             }
         }
@@ -381,14 +530,26 @@ namespace LastTruck.Networking
 
         #region 조작키
 
+        private void SelectKeyCategory(int index)
+        {
+            CancelCapture();
+            _keyCat = Mathf.Clamp(index, 0, _keyCatPages.Length - 1);
+            for (int i = 0; i < _keyCatPages.Length; i++)
+            {
+                Show(_keyCatPages[i], i == _keyCat);
+                _keyCatButtons[i].EnableInClassList("mn-btn--on", i == _keyCat);
+            }
+            _keyCatButtons[_keyCat].RemoveFromClassList("mn-keycat--flash");
+        }
+
         private void RefreshKeysPage()
         {
             foreach (KeyValuePair<GameAction, (VisualElement row, Button button)> pair in _keyRows)
             {
                 bool waiting = _capturing == pair.Key;
                 pair.Value.row.EnableInClassList("mn-keyrow--wait", waiting);
-                pair.Value.button.EnableInClassList("mn-keybtn--wait", waiting);
-                SetText(pair.Value.button, waiting ? "키를 누르세요..." : KeyBindings.DisplayName(_draftKeys[(int)pair.Key]));
+                pair.Value.button.EnableInClassList("mn-keycap--wait", waiting);
+                SetKeyFace(pair.Value.button, _draftKeys[(int)pair.Key], waiting);
             }
         }
 
@@ -397,6 +558,7 @@ namespace LastTruck.Networking
             _capturing = action;
             _captureFrame = Time.frameCount;
             foreach (var pair in _keyRows) pair.Value.row.RemoveFromClassList("mn-keyrow--flash");
+            foreach (Button b in _keyCatButtons) b.RemoveFromClassList("mn-keycat--flash");
             RefreshKeysPage();
         }
 
@@ -443,7 +605,13 @@ namespace LastTruck.Networking
                 if (swapped.HasValue && _keyRows.TryGetValue(swapped.Value, out var other))
                 {
                     other.row.AddToClassList("mn-keyrow--flash");
-                    Flash(_setToast, $"'{KeyBindings.InfoOf(swapped.Value).Label}'와(과) 키를 서로 바꿨어요.", 2.5f);
+                    string where = string.Empty;
+                    if (_keyCategoryOf.TryGetValue(swapped.Value, out int cat) && cat != _keyCat)
+                    {
+                        _keyCatButtons[cat].AddToClassList("mn-keycat--flash");   // 다른 분류의 키와 바뀌면 그 분류 버튼도 표시
+                        where = $" ({KeyCategoryNames[cat]})";
+                    }
+                    Flash(_setToast, $"'{KeyBindings.InfoOf(swapped.Value).Label}'{where}와(과) 키를 서로 바꿨어요.", 2.5f);
                 }
                 return;
             }

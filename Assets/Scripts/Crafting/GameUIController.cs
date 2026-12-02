@@ -132,6 +132,9 @@ private int _withdrawMax;
             // 원형 메뉴나 트럭 창이 열려 있으면 숨긴다 (uGUI 안내가 UI Toolkit 메뉴 위에 그려져 가렸다)
             if (LastTruck.TruckRadialMenu.IsOpen || IsOwnPopupOpen)
                 show = false;
+            // ESC 설정 메뉴 / 나가기 확인 / 시스템 팝업이 떠 있을 때도 숨긴다
+            if (LastTruck.SettingsMenu.IsOpen || (LastTruck.Networking.SystemUI.Instance != null && LastTruck.Networking.SystemUI.Instance.IsPopupVisible))
+                show = false;
             Camera cam = Camera.main;
             Vector3 screen = Vector3.zero;
             if (show)

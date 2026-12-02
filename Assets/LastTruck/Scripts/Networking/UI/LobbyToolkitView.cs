@@ -145,6 +145,7 @@ namespace LastTruck.Networking
         /// <summary>ESC: 맨 위에 열린 것부터 닫는다.</summary>
         private void HandleEscape()
         {
+            if (SystemUI.Instance != null && SystemUI.Instance.IsPopupVisible) return;   // 알림/확인 창이 떠 있으면 그 창이 먼저
             if (IsShown(_nickDim)) return;   // 처음 닉네임은 정해야 닫힌다
             if (IsShown(_settingsDim)) { CloseSettings(); return; }
             if (IsCharacterSelectOpen) { CloseCharacterSelect(); return; }
@@ -154,6 +155,8 @@ namespace LastTruck.Networking
             if (_renaming) { EndRename(false); return; }
             if (_screen == MenuScreen.List && (_launcher.State == LauncherState.InLobby || _launcher.State == LauncherState.Offline))
                 ShowScreen(MenuScreen.Title, false);
+            else if (_screen == MenuScreen.Room && _launcher.State == LauncherState.InRoom)
+                OpenSettings();   // 대기실: ESC = 설정 창
         }
 
         #endregion
@@ -213,8 +216,24 @@ namespace LastTruck.Networking
                 Debug.LogWarning($"[LobbyToolkitView] 글꼴 '{path}'을 찾지 못했습니다.");
                 return null;
             }
-            return FontAsset.CreateFontAsset(font, 90, 9, UnityEngine.TextCore.LowLevel.GlyphRenderMode.SDFAA, 1024, 1024,
+            FontAsset asset = FontAsset.CreateFontAsset(font, 90, 9, UnityEngine.TextCore.LowLevel.GlyphRenderMode.SDFAA, 1024, 1024,
                 AtlasPopulationMode.Dynamic, true);
+            KeepLoaded(asset);
+            return asset;
+        }
+
+        /// <summary>
+        /// 실행 중에 만든 글꼴은 씬을 옮길 때(Resources.UnloadUnusedAssets) 글자 그림(아틀라스)/재질이 지워질 수 있다.
+        /// 그러면 게임에서 메뉴로 돌아왔을 때 UI Toolkit이 글자를 그리다 NullReferenceException(MeshGenerator.DrawText)이 난다 → 지우지 않게 표시한다.
+        /// </summary>
+        private static void KeepLoaded(FontAsset asset)
+        {
+            if (asset == null) return;
+            asset.hideFlags |= HideFlags.DontUnloadUnusedAsset;
+            if (asset.material != null) asset.material.hideFlags |= HideFlags.DontUnloadUnusedAsset;
+            if (asset.atlasTextures != null)
+                foreach (Texture2D t in asset.atlasTextures)
+                    if (t != null) t.hideFlags |= HideFlags.DontUnloadUnusedAsset;
         }
 
         private void ShowScreen(MenuScreen screen, bool instant)

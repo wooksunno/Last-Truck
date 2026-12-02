@@ -425,7 +425,11 @@ namespace LastTruck.Networking
             // (엔트리: 씬 로드보다 먼저 복제됨 / 프로퍼티: 재접속·방장 변경 뒤에도 남는다).
             int seed = NetworkMapSeed.CreateSeed();
             LobbyPlayerEntry hostEntry = LobbyPlayerEntry.Local;
-            if (hostEntry != null) hostEntry.MapSeed = seed;
+            if (hostEntry != null)
+            {
+                hostEntry.MapSeed = seed;
+                hostEntry.GameStarting = true;   // 참가자들에게 "시작했다"를 먼저 알린다 (로딩 화면)
+            }
             try
             {
                 _runner.SessionInfo.UpdateCustomProperties(new Dictionary<string, SessionProperty>
@@ -441,7 +445,33 @@ namespace LastTruck.Networking
 
             SetState(LauncherState.StartingGame);
             SystemUI.ShowLoading("게임을 불러오는 중...");
-            _runner.LoadScene(SceneRef.FromIndex(gameIndex), LoadSceneMode.Single);
+            // 씬을 불러오기 시작하면 방장 PC가 한동안 바빠서 네트워크 전송이 늦어진다.
+            // 그 전에 "게임 시작" 값(GameStarting)이 참가자에게 확실히 전달되도록 잠깐 기다렸다가 불러온다.
+            StartCoroutine(LoadGameSceneAfterAnnounce(_runner, gameIndex));
+        }
+
+        /// <summary>시작 알림이 나간 뒤 게임 씬을 불러온다 (방장).</summary>
+        private System.Collections.IEnumerator LoadGameSceneAfterAnnounce(NetworkRunner runner, int gameIndex)
+        {
+            yield return new WaitForSecondsRealtime(StartAnnounceDelaySeconds);
+            if (runner != _runner || !IsRunnerAlive() || _state != LauncherState.StartingGame) yield break;
+            runner.LoadScene(SceneRef.FromIndex(gameIndex), LoadSceneMode.Single);
+        }
+
+        /// <summary>게임 시작 알림이 참가자에게 닿을 시간 (틱 여러 번).</summary>
+        private const float StartAnnounceDelaySeconds = 0.4f;
+
+        /// <summary>
+        /// 참가자: 방장이 [게임 시작]을 눌렀다 (LobbyPlayerEntry.GameStarting).
+        /// 방장 PC가 씬을 다 불러온 뒤에야 씬 변경이 도착하므로, 그 전부터 로딩 화면을 띄워 "멈춘 것 같은" 느낌을 없앤다.
+        /// 실제 씬 로딩이 시작되면 OnSceneLoadStart가 이어받는다 (시간 초과 감시 포함).
+        /// </summary>
+        public void OnHostAnnouncedGameStart()
+        {
+            if (IsHost || _state != LauncherState.InRoom) return;
+            LogSession("방장이 게임 시작");
+            SetState(LauncherState.StartingGame);
+            SystemUI.ShowLoading("방장이 게임을 시작했어요.\n게임을 불러오는 중...");
         }
 
         #endregion
@@ -474,12 +504,32 @@ namespace LastTruck.Networking
         /// <summary>인게임 ESC 메뉴: 게임에서 나가 방 목록으로 (확인 팝업 후).</summary>
         public void RequestLeaveFromGame()
         {
-            if (_state != LauncherState.InGame) return;
+            if (!CanLeaveFromGame) return;
+            SystemUI.Confirm("게임 나가기", LeaveGameMessage, LeaveSession, null, "나가기", "계속하기", LeaveGamePopupTag);
+        }
 
-            string message = IsHost && RoomPlayerCount > 1
-                ? "방장이 나가면 잠시 게임이 멈춘 뒤\n다른 참가자가 방장이 되어 이어서 진행합니다.\n나가시겠습니까?"
-                : $"게임에서 나가 방 목록으로 돌아가시겠습니까?\n({ReconnectWindowSeconds / 60f:0}분 안에 다시 들어오면 이어서 할 수 있습니다)";
-            SystemUI.Confirm("게임 나가기", message, LeaveSession, null, "나가기", "계속하기", LeaveGamePopupTag);
+        /// <summary>게임 중이라 [게임 나가기]를 할 수 있는가.</summary>
+        public bool CanLeaveFromGame => _state == LauncherState.InGame;
+
+        /// <summary>혼자 하는 게임(방에 나 혼자)인가. 나가면 게임이 끝나 다시 들어올 수 없다.</summary>
+        public bool IsSoloGame => RoomPlayerCount <= 1;
+
+        /// <summary>나가기 확인 문구 (혼자 / 방장 / 참가자).</summary>
+        public string LeaveGameMessage
+        {
+            get
+            {
+                if (IsSoloGame) return "혼자 하는 게임이라 나가면 게임이 끝나요.\n다시 들어올 수 없어요. 나가시겠습니까?";
+                if (IsHost) return "방장이 나가면 잠시 게임이 멈춘 뒤\n다른 참가자가 방장이 되어 이어서 진행합니다.\n나가시겠습니까?";
+                return $"게임에서 나가 방 목록으로 돌아가시겠습니까?\n({ReconnectWindowSeconds / 60f:0}분 안에 다시 들어오면 이어서 할 수 있습니다)";
+            }
+        }
+
+        /// <summary>확인 없이 바로 게임에서 나간다 (ESC 설정 메뉴의 나가기 확인에서 부른다).</summary>
+        public void LeaveFromGame()
+        {
+            if (!CanLeaveFromGame) return;
+            LeaveSession();
         }
 
         private async void LeaveSession()
@@ -487,7 +537,8 @@ namespace LastTruck.Networking
             if (_state != LauncherState.InRoom && _state != LauncherState.InGame) return;
             // 게임 도중 (게임 오버 전에) 직접 나간 참가자는 3분 안에 다시 들어올 수 있다. 방장은 나가면 방장이 바뀐다.
             bool inGame = _state == LauncherState.InGame && !_gameOver && !NetworkGameState.IsGameOver;
-            MarkLeftGame(inGame);
+            // 혼자 하는 게임은 내가 나가면 방이 없어지므로 다시 들어올 수 없게 한다 (재접속 버튼을 띄우지 않음)
+            MarkLeftGame(inGame && !IsSoloGame);
             int op = BeginOperation();
             SetState(LauncherState.Leaving);
             SystemUI.ShowLoading("방에서 나가는 중...");

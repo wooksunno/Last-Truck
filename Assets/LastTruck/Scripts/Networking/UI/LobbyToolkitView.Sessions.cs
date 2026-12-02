@@ -19,7 +19,7 @@ namespace LastTruck.Networking
         private Label _sessionEmpty, _reconnectBanner, _codeError;
         private Button _createBtn, _codeJoinBtn, _rejoinBtn, _abandonBtn, _refreshBtn;
         private VisualElement _rejoinBox;
-        private readonly TextField[] _codeCells = new TextField[LobbyRules.RoomCodeLength];
+        private TextField _codeField;
         private readonly List<SessionRowUi> _sessionRows = new List<SessionRowUi>();
         private bool _rejoinMode;
 
@@ -76,19 +76,16 @@ namespace LastTruck.Networking
             var codeTitle = L("코드로 참가", "mn-h2", FontKind.Heavy);
             codeTitle.style.marginTop = 40;
             right.Add(codeTitle);
-            var codeRow = Box("mn-code-row");
-            for (int i = 0; i < _codeCells.Length; i++)
+            _codeField = Field("mn-code-field", LobbyRules.RoomCodeLength);
+            SetFont(_codeField, FontKind.Stencil);
+            _codeField.textEdition.placeholder = "방 코드 6자리";
+            _codeField.textEdition.hidePlaceholderOnFocus = true;
+            _codeField.RegisterValueChangedCallback(e => OnCodeChanged(e.newValue));
+            _codeField.RegisterCallback<KeyDownEvent>(e =>
             {
-                int index = i;
-                var cell = new TextField { maxLength = 1 };
-                cell.AddToClassList("mn-code-cell");
-                SetFont(cell, FontKind.Stencil);
-                cell.RegisterValueChangedCallback(e => OnCodeCellChanged(index, e.newValue));
-                cell.RegisterCallback<KeyDownEvent>(e => OnCodeCellKey(index, e), TrickleDown.TrickleDown);
-                _codeCells[i] = cell;
-                codeRow.Add(cell);
-            }
-            right.Add(codeRow);
+                if (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter) JoinByCode();
+            }, TrickleDown.TrickleDown);
+            right.Add(_codeField);
             _codeJoinBtn = Btn("참가", JoinByCode);
             _codeJoinBtn.style.marginTop = 18;
             right.Add(_codeJoinBtn);
@@ -230,9 +227,9 @@ namespace LastTruck.Networking
             bool inLobby = _launcher.State == LauncherState.InLobby;
             bool rejoin = _launcher.HasReconnect;
             _createBtn.SetEnabled(inLobby && !rejoin);
-            _codeJoinBtn.SetEnabled(inLobby && !rejoin && ReadCodeCells().Length == LobbyRules.RoomCodeLength);
-            foreach (TextField cell in _codeCells) cell.SetEnabled(!rejoin);
-            _codeCells[0].parent.style.opacity = rejoin ? 0.4f : 1f;
+            _codeJoinBtn.SetEnabled(inLobby && !rejoin && ReadCode().Length == LobbyRules.RoomCodeLength);
+            _codeField.SetEnabled(!rejoin);
+            _codeField.style.opacity = rejoin ? 0.4f : 1f;
             Show(_rejoinBox, rejoin);
             _rejoinBtn.SetEnabled(inLobby);
             _refreshBtn.SetEnabled(inLobby || _launcher.State == LauncherState.Offline);
@@ -274,71 +271,32 @@ namespace LastTruck.Networking
 
         #endregion
 
-        #region 코드로 참가 (6칸)
+        #region 코드로 참가
 
         private bool _codeEditing;
 
-        private void OnCodeCellChanged(int index, string value)
+        /// <summary>입력하는 대로 대문자 + 코드에 쓰는 글자만 남긴다 (붙여넣기도 그대로 정리됨).</summary>
+        private void OnCodeChanged(string value)
         {
             if (_codeEditing) return;
             _codeEditing = true;
             string clean = GameLauncher.NormalizeCode(value);
-            if (clean.Length > 1)
+            if (clean != value)
             {
-                // 붙여넣기: 뒤 칸으로 나눠 넣는다
-                for (int i = 0; i < clean.Length && index + i < _codeCells.Length; i++)
-                    _codeCells[index + i].SetValueWithoutNotify(clean[i].ToString());
-                int next = Mathf.Min(index + clean.Length, _codeCells.Length - 1);
-                _codeCells[next].Focus();
-            }
-            else
-            {
-                _codeCells[index].SetValueWithoutNotify(clean);
-                if (clean.Length == 1 && index + 1 < _codeCells.Length) _codeCells[index + 1].Focus();
+                _codeField.SetValueWithoutNotify(clean);
+                _codeField.SelectRange(clean.Length, clean.Length);
             }
             _codeEditing = false;
             _codeError.RemoveFromClassList("mn-toast--show");
             RefreshListButtons();
         }
 
-        private void OnCodeCellKey(int index, KeyDownEvent e)
-        {
-            if (e.keyCode == KeyCode.Backspace && string.IsNullOrEmpty(_codeCells[index].value) && index > 0)
-            {
-                _codeCells[index - 1].SetValueWithoutNotify(string.Empty);
-                _codeCells[index - 1].Focus();
-                RefreshListButtons();
-            }
-            else if (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter)
-            {
-                JoinByCode();
-            }
-            else if ((e.ctrlKey || e.commandKey) && e.keyCode == KeyCode.V)
-            {
-                // 붙여넣기 단축키: 클립보드의 코드를 첫 칸부터 넣는다
-                string clip = GameLauncher.NormalizeCode(GUIUtility.systemCopyBuffer);
-                if (clip.Length > 0)
-                {
-                    e.StopImmediatePropagation();
-                    for (int i = 0; i < _codeCells.Length; i++)
-                        _codeCells[i].SetValueWithoutNotify(i < clip.Length ? clip[i].ToString() : string.Empty);
-                    _codeCells[Mathf.Min(clip.Length, _codeCells.Length - 1)].Focus();
-                    RefreshListButtons();
-                }
-            }
-        }
-
-        private string ReadCodeCells()
-        {
-            string code = string.Empty;
-            foreach (TextField cell in _codeCells) code += cell.value ?? string.Empty;
-            return GameLauncher.NormalizeCode(code);
-        }
+        private string ReadCode() => GameLauncher.NormalizeCode(_codeField != null ? _codeField.value : string.Empty);
 
         private void JoinByCode()
         {
             if (_launcher == null || _launcher.State != LauncherState.InLobby || _launcher.HasReconnect) return;
-            string code = ReadCodeCells();
+            string code = ReadCode();
             if (code.Length != LobbyRules.RoomCodeLength)
             {
                 Flash(_codeError, $"코드 {LobbyRules.RoomCodeLength}자리를 모두 입력해 주세요.", 2.5f);
@@ -350,7 +308,7 @@ namespace LastTruck.Networking
                 Flash(_codeError, "그 코드의 방을 찾지 못했어요.", 2.5f);
                 return;
             }
-            foreach (TextField cell in _codeCells) cell.SetValueWithoutNotify(string.Empty);
+            _codeField.SetValueWithoutNotify(string.Empty);
             RefreshListButtons();
             TryJoin(session);
         }

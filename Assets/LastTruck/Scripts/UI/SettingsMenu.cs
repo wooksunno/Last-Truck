@@ -9,7 +9,8 @@ namespace LastTruck
     ///  - 배경음 / 효과음 크기 (BgmDirector.Volume, Audio.Sfx.Volume — 각자 PlayerPrefs에 저장된다)
     ///  - 마우스 감도 (카메라 회전 입력 배율, PlayerPrefs "mouse_sens")
     ///  - 화면 모드 (전체 화면 / 창 모드), 해상도
-    ///  - [게임 나가기]: 기존 나가기 확인 팝업(GameLauncher.RequestLeaveFromGame)을 띄운다
+    ///  - [게임 나가기]: 같은 창 안에서 나가기 확인 패널을 보여 준다 (설정 창과 같은 디자인, 메뉴가 열린 상태라 커서/카메라 잠금도 그대로).
+    ///    [나가기] → GameLauncher.LeaveFromGame(). 혼자 하는 게임이면 나가면 끝나고 다시 들어올 수 없다.
     /// 열려 있는 동안은 GameUIController.IsPopupOpen이 true가 되어 공격/채집/트럭 창 등 게임 입력이 막히고, 이동도 멈춘다.
     /// 멀티플레이에서는 게임 시간이 멈추지 않는다 (혼자 할 때도 같은 규칙: 메뉴를 열어도 밤은 다가온다).
     /// </summary>
@@ -27,6 +28,8 @@ namespace LastTruck
         public static void Toggle()
         {
             Ensure();
+            // 나가기 확인 중에 ESC = 설정 화면으로 돌아가기
+            if (_instance._open && _instance._confirmShown) { _instance.ShowConfirm(false); return; }
             if (_instance._open) _instance.Close(); else _instance.Open();
         }
 
@@ -96,8 +99,9 @@ namespace LastTruck
 
         // ------------------------------------------------------------------ 화면
 
-        private bool _built, _open;
-        private VisualElement _root, _panel;
+        private bool _built, _open, _confirmShown;
+        private VisualElement _root, _panel, _confirm;
+        private Label _confirmMessage;
         private StyleFontDefinition _font;
         private LastTruckUiSkin _skin;
 
@@ -122,6 +126,7 @@ namespace LastTruck
             if (!_built) Build();
             if (!_built) return;
             _open = true;
+            ShowConfirm(false);
             Refresh();
             _root.style.display = DisplayStyle.Flex;
             SetPlayerUiOpen(true);
@@ -221,24 +226,91 @@ namespace LastTruck
             hint.style.marginTop = 16;
             _panel.Add(hint);
 
+            BuildConfirm();
+
             _root.style.display = DisplayStyle.None;
             _built = true;
         }
 
+        #region 나가기 확인
+
+        /// <summary>나가기 확인 패널: 설정 창과 같은 판/글꼴/버튼으로 만든다.</summary>
+        private void BuildConfirm()
+        {
+            _confirm = new VisualElement();
+            _confirm.style.width = 640;
+            _confirm.style.paddingLeft = 46; _confirm.style.paddingRight = 46;
+            _confirm.style.paddingTop = 34; _confirm.style.paddingBottom = 34;
+            if (_skin != null && _skin.panelBrownDark != null) LastTruckHud.Skin(_confirm, _skin.panelBrownDark, 0.5f, new Color(0.7f, 0.6f, 0.55f, 0.98f));
+            else _confirm.style.backgroundColor = new Color(0.16f, 0.11f, 0.08f, 0.97f);
+            _root.Add(_confirm);
+
+            Label title = MakeLabel("게임 나가기", 40, new Color(1f, 0.8f, 0.34f), true);
+            title.style.unityTextAlign = TextAnchor.MiddleCenter;
+            title.style.marginBottom = 8;
+            title.style.paddingBottom = 12;
+            title.style.borderBottomWidth = 1;
+            title.style.borderBottomColor = new Color(1f, 0.8f, 0.34f, 0.25f);
+            _confirm.Add(title);
+
+            _confirmMessage = MakeLabel("", 22, new Color(0.97f, 0.93f, 0.82f), false);
+            _confirmMessage.style.unityTextAlign = TextAnchor.MiddleCenter;
+            _confirmMessage.style.whiteSpace = WhiteSpace.Normal;
+            _confirmMessage.style.marginTop = 18;
+            _confirmMessage.style.marginBottom = 8;
+            _confirmMessage.style.minHeight = 90;
+            _confirm.Add(_confirmMessage);
+
+            var buttons = new VisualElement();
+            buttons.style.flexDirection = FlexDirection.Row;
+            buttons.style.justifyContent = Justify.Center;
+            buttons.style.marginTop = 22;
+            buttons.Add(MakeButton("취소", 220, false, () => ShowConfirm(false)));
+            buttons.Add(MakeButton("나가기", 220, true, ConfirmLeave));
+            _confirm.Add(buttons);
+
+            Label hint = MakeLabel("ESC: 설정으로 돌아가기", 17, new Color(0.78f, 0.72f, 0.62f), false);
+            hint.style.unityTextAlign = TextAnchor.MiddleCenter;
+            hint.style.marginTop = 16;
+            _confirm.Add(hint);
+
+            _confirm.style.display = DisplayStyle.None;
+        }
+
+        /// <summary>true = 나가기 확인 패널, false = 설정 패널. 메뉴 자체는 열린 채라 커서가 풀려 있고 카메라도 돌지 않는다.</summary>
+        private void ShowConfirm(bool show)
+        {
+            _confirmShown = show;
+            if (_panel != null) _panel.style.display = show ? DisplayStyle.None : DisplayStyle.Flex;
+            if (_confirm != null) _confirm.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
+        }
+
         private void LeaveGame()
         {
-            Close();
             Networking.GameLauncher launcher = Networking.GameLauncher.Instance;
-            if (launcher != null) launcher.RequestLeaveFromGame();
-            else
+            if (launcher == null)
             {
+                Close();
 #if UNITY_EDITOR
                 UnityEditor.EditorApplication.isPlaying = false;
 #else
                 Application.Quit();
 #endif
+                return;
             }
+            if (!launcher.CanLeaveFromGame) { Close(); return; }
+            _confirmMessage.text = launcher.LeaveGameMessage;
+            ShowConfirm(true);
         }
+
+        private void ConfirmLeave()
+        {
+            Close();
+            Networking.GameLauncher launcher = Networking.GameLauncher.Instance;
+            if (launcher != null) launcher.LeaveFromGame();
+        }
+
+        #endregion
 
         private void Refresh()
         {

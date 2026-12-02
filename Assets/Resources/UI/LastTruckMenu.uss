@@ -118,11 +118,6 @@
 .mn-row-icon--green { -unity-background-image-tint-color: #8fd27a; }
 .mn-empty { -unity-text-align: middle-center; opacity: 0.55; font-size: 22px; margin-top: 120px; }
 
-.mn-code-row { flex-direction: row; margin-top: 16px; justify-content: space-between; }
-.mn-code-cell { width: 62px; height: 72px; background-color: #1b1310; border-width: 2px; border-color: #3b2f29; margin: 0; padding: 0; }
-.mn-code-cell > .unity-base-text-field__input { background-color: rgba(0,0,0,0); border-width: 0; font-size: 38px; color: #e8a14a; -unity-text-align: middle-center; padding: 0; margin: 0; height: 100%; }
-.mn-code-cell:focus { border-color: #e8a14a; }
-.mn-code-cell .unity-text-element { color: #e8a14a; -unity-text-align: middle-center; }
 
 /* 대기실 */
 .mn-room-title { flex-direction: row; align-items: center; height: 66px; padding: 0 16px 0 16px; border-width: 2px; border-color: rgba(0, 0, 0, 0); }
@@ -168,16 +163,6 @@
 .mn-cycler { flex-direction: row; align-items: center; flex-grow: 1; }
 .mn-cycler-value { flex-grow: 1; height: 56px; -unity-text-align: middle-center; font-size: 22px; background-color: #1b1310; border-width: 2px; border-color: #5b4a40; margin: 0 10px 0 10px; }
 .mn-cycler-btn { width: 56px; height: 56px; padding: 0 0 6px 0; font-size: 26px; }
-.mn-keys { flex-direction: row; flex-grow: 1; }
-.mn-keycol { flex-grow: 1; flex-basis: 0; padding: 10px; }
-.mn-keycol--right { margin-left: 24px; }
-.mn-keyrow { flex-direction: row; align-items: center; justify-content: space-between; height: 40px; padding: 0 14px 0 14px; }
-.mn-keyrow--alt { background-color: rgba(255, 255, 255, 0.03); }
-.mn-keyrow--wait { background-color: rgba(232, 161, 74, 0.15); border-left-width: 4px; border-color: #e8a14a; }
-.mn-keyrow--flash { background-color: rgba(143, 210, 122, 0.18); }
-.mn-keyrow-label { font-size: 20px; }
-.mn-keybtn { width: 220px; height: 36px; font-size: 18px; padding-bottom: 5px; }
-.mn-keybtn--wait { color: #e8a14a; }
 .mn-set-foot { flex-direction: row; align-items: center; margin-top: 14px; }
 .mn-set-foot-text { flex-grow: 1; font-size: 17px; opacity: 0.7; }
 .mn-set-foot .mn-btn { width: 200px; height: 62px; margin-left: 16px; }
@@ -210,3 +195,52 @@
 .cs-slot-check { position: absolute; right: 6px; top: 6px; width: 26px; height: 26px; background-image: resource("UI/Menu/icon_check"); -unity-background-image-tint-color: #8fd27a; display: none; }
 .cs-slot--equipped .cs-slot-check { display: flex; }
 .cs-confirm { width: 260px; height: 96px; margin-left: 24px; font-size: 34px; }
+
+/* 조작키 탭: 기능별 카드 + 키보드 키 모양 */
+.mn-keys { flex-direction: row; flex-grow: 1; }
+.mn-keymain { flex-grow: 1; flex-basis: 0; }
+.mn-keyside { width: 380px; margin-left: 20px; padding-top: 60px; }
+.mn-keycats { flex-direction: row; margin-bottom: 12px; }
+.mn-keycat { height: 48px; margin-right: 8px; padding-left: 24px; padding-right: 24px; font-size: 21px; }
+.mn-keycat--flash { color: #8fd27a; }
+.mn-keycard--page { flex-grow: 1; padding-left: 20px; padding-right: 20px; }
+.mn-keycard--page .mn-keyrow { height: 50px; padding-left: 10px; padding-right: 10px; }
+.mn-keycard--page .mn-keyrow-label { font-size: 21px; }
+.mn-keycard--page .mn-keycap { min-width: 150px; height: 42px; }
+.mn-keycard--page .mn-keycap-text { font-size: 19px; }
+.mn-keycard--page .mn-keycap--small { min-width: 0; }
+.mn-keycard--page .mn-keycell { padding-top: 10px; padding-bottom: 10px; }
+.mn-keycard--page .mn-keycell-label { font-size: 16px; }
+.mn-keycap-icon { width: 24px; height: 32px; -unity-background-scale-mode: scale-to-fit; display: none; }
+.mn-keycap--small .mn-keycap-icon { width: 22px; height: 29px; }
+.mn-mouse--left { background-image: resource("UI/Menu/mouse_left"); }
+.mn-mouse--right { background-image: resource("UI/Menu/mouse_right"); }
+.mn-mouse--wheel { background-image: resource("UI/Menu/mouse_wheel"); }
+.mn-mouse--back { background-image: resource("UI/Menu/mouse_thumb_back"); }
+.mn-mouse--front { background-image: resource("UI/Menu/mouse_thumb_front"); }
+.mn-keycol { flex-grow: 1; flex-basis: 0; margin-left: 8px; margin-right: 8px; }
+.mn-keycard { background-color: rgba(15, 10, 8, 0.6); border-width: 2px; border-color: #1a120d; border-top-width: 3px; border-top-color: #e8a14a; padding: 8px 14px 10px 14px; margin-bottom: 14px; }
+.mn-keycard-head { flex-direction: row; align-items: flex-end; padding-bottom: 6px; margin-bottom: 4px; border-bottom-width: 1px; border-color: rgba(242, 230, 214, 0.12); }
+.mn-keycard-title { font-size: 22px; color: #e8a14a; }
+.mn-keycard-en { font-size: 13px; color: #e8a14a; opacity: 0.55; margin-left: 10px; padding-bottom: 3px; letter-spacing: 2px; }
+.mn-keyrow { flex-direction: row; align-items: center; justify-content: space-between; height: 38px; padding: 0 6px 0 6px; border-left-width: 3px; border-color: rgba(0, 0, 0, 0); }
+.mn-keyrow:hover { background-color: rgba(255, 255, 255, 0.04); }
+.mn-keyrow--wait { background-color: rgba(232, 161, 74, 0.14); border-color: #e8a14a; }
+.mn-keyrow--flash { background-color: rgba(143, 210, 122, 0.18); border-color: #8fd27a; }
+.mn-keyrow-label { font-size: 18px; flex-shrink: 1; }
+.mn-keycap { min-width: 104px; height: 32px; padding: 0 12px 0 12px; margin: 0; background-color: #2a201b; border-width: 2px; border-bottom-width: 5px; border-color: #5b4a40; border-bottom-color: #120c09; border-top-left-radius: 5px; border-top-right-radius: 5px; border-bottom-left-radius: 5px; border-bottom-right-radius: 5px; align-items: center; justify-content: center; }
+.mn-keycap:hover { border-color: #e8a14a; border-bottom-color: #7c3816; background-color: #3b2d25; }
+.mn-keycap:active { border-bottom-width: 2px; margin-top: 3px; }
+.mn-keycap--wait { background-color: #7c3816; border-color: #e8a14a; border-bottom-color: #3e1a0a; }
+.mn-keycap--fixed { background-color: #1b1512; border-color: #3b302a; border-bottom-color: #0d0907; opacity: 0.6; }
+.mn-keycap--small { min-width: 0; width: 100%; }
+.mn-keycap-text { font-size: 17px; color: #f2e6d6; -unity-text-align: middle-center; white-space: nowrap; }
+.mn-keycap--wait .mn-keycap-text { color: #ffe2b8; }
+.mn-keygrid { flex-direction: row; flex-wrap: wrap; justify-content: space-between; margin-top: 4px; }
+.mn-keycell { width: 23%; align-items: center; margin-bottom: 8px; padding: 4px 2px 4px 2px; border-left-width: 0; }
+.mn-keycell-label { font-size: 14px; opacity: 0.65; margin-bottom: 4px; }
+.mn-keyhelp { font-size: 16px; margin-top: 6px; }
+.mn-code-field { margin-top: 16px; }
+.mn-code-field > .unity-base-text-field__input { font-size: 40px; min-height: 76px; color: #e8a14a; letter-spacing: 10px; -unity-text-align: middle-center; border-color: #5b4a40; }
+.mn-code-field .unity-text-element { color: #e8a14a; }
+.mn-code-field .unity-text-element--placeholder, .mn-code-field .unity-base-text-field__input--placeholder { color: rgba(242, 230, 214, 0.3); font-size: 22px; letter-spacing: 0; }
