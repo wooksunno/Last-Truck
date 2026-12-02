@@ -174,7 +174,7 @@ namespace LastTruck.Networking
                 btn.Add(L("", "mn-btn-text", FontKind.Heavy));
                 btn.RemoveFromClassList("mn-btn--icononly");
                 row.Add(btn);
-                (i < 9 ? left : right).Add(row);
+                (i < 11 ? left : right).Add(row);   // 왼쪽 11줄 / 오른쪽 나머지
                 _keyRows[action] = (row, btn);
                 i++;
             }

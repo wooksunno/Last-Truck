@@ -171,12 +171,12 @@
 .mn-keys { flex-direction: row; flex-grow: 1; }
 .mn-keycol { flex-grow: 1; flex-basis: 0; padding: 10px; }
 .mn-keycol--right { margin-left: 24px; }
-.mn-keyrow { flex-direction: row; align-items: center; justify-content: space-between; height: 46px; padding: 0 14px 0 14px; }
+.mn-keyrow { flex-direction: row; align-items: center; justify-content: space-between; height: 40px; padding: 0 14px 0 14px; }
 .mn-keyrow--alt { background-color: rgba(255, 255, 255, 0.03); }
 .mn-keyrow--wait { background-color: rgba(232, 161, 74, 0.15); border-left-width: 4px; border-color: #e8a14a; }
 .mn-keyrow--flash { background-color: rgba(143, 210, 122, 0.18); }
 .mn-keyrow-label { font-size: 20px; }
-.mn-keybtn { width: 220px; height: 40px; font-size: 18px; padding-bottom: 5px; }
+.mn-keybtn { width: 220px; height: 36px; font-size: 18px; padding-bottom: 5px; }
 .mn-keybtn--wait { color: #e8a14a; }
 .mn-set-foot { flex-direction: row; align-items: center; margin-top: 14px; }
 .mn-set-foot-text { flex-grow: 1; font-size: 17px; opacity: 0.7; }

@@ -22,6 +22,11 @@ public enum GameAction
     Quick2,
     Quick3,
     Quick4,
+    Quick5,
+    Quick6,
+    Quick7,
+    Quick8,
+    Backpack,      // 배낭(가죽 파우치) 열기
     Attack,        // 마우스 왼쪽 고정 (설정 창에 나오지 않음)
 }
 
@@ -73,6 +78,11 @@ public static class KeyBindings
         new ActionInfo(GameAction.Quick2, "퀵슬롯 2", KeyCode.Alpha2),
         new ActionInfo(GameAction.Quick3, "퀵슬롯 3", KeyCode.Alpha3),
         new ActionInfo(GameAction.Quick4, "퀵슬롯 4", KeyCode.Alpha4),
+        new ActionInfo(GameAction.Quick5, "퀵슬롯 5", KeyCode.Alpha5),
+        new ActionInfo(GameAction.Quick6, "퀵슬롯 6", KeyCode.Alpha6),
+        new ActionInfo(GameAction.Quick7, "퀵슬롯 7", KeyCode.Alpha7),
+        new ActionInfo(GameAction.Quick8, "퀵슬롯 8", KeyCode.Alpha8),
+        new ActionInfo(GameAction.Backpack, "배낭", KeyCode.B),
         new ActionInfo(GameAction.Attack, "공격", KeyCode.Mouse0, false),
     };
 
@@ -203,8 +213,8 @@ public static class KeyBindings
     /// <summary>뗀 순간 true (Input.GetKeyUp).</summary>
     public static bool Up(GameAction action) => Input.GetKeyUp(Get(action));
 
-    /// <summary>퀵슬롯 번호(0~3)의 행동.</summary>
-    public static GameAction QuickSlot(int index) => GameAction.Quick1 + Mathf.Clamp(index, 0, 3);
+    /// <summary>퀵슬롯 번호(0~7)의 행동.</summary>
+    public static GameAction QuickSlot(int index) => GameAction.Quick1 + Mathf.Clamp(index, 0, 7);
 
     /// <summary>Input.GetAxisRaw("Horizontal")를 대신한다: 오른쪽 +1, 왼쪽 -1.</summary>
     public static float Horizontal => AxisRaw(GameAction.MoveRight, GameAction.MoveLeft, KeyCode.RightArrow, KeyCode.LeftArrow);

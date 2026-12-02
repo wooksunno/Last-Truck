@@ -8,7 +8,8 @@ using UnityEngine.SceneManagement;
 ///  - 소리: 전체(AudioListener.volume) / 효과음 / 배경음. 효과음·배경음은 AudioChannel 컴포넌트가 붙은 AudioSource에 곱해진다.
 ///    씬의 AudioSource에 AudioChannel이 없으면 씬을 불러올 때 자동으로 붙인다 (반복 재생 + 2D 소리 = 배경음, 나머지 = 효과음).
 ///  - 화면: 해상도 / 화면 모드 / 품질 / FPS 제한 / 수직 동기화.
-///    저장된 화면 설정이 없으면 예전처럼 800x800 창 모드로 시작한다 (한 PC에서 여러 개 띄워 테스트하기 편하게).
+///    저장된 화면 설정이 없으면 해상도/화면 모드는 건드리지 않는다 (프로젝트 설정 = 모니터 전체 화면).
+///    실행 인자 -testwindow(한 PC에서 창 두 개 테스트)일 때도 해상도는 GameLauncher가 정한 800x800 창을 그대로 둔다.
 /// </summary>
 public static class GameSettings
 {
@@ -57,9 +58,9 @@ public static class GameSettings
             master = 1f,
             sfx = 0.8f,
             bgm = 0.6f,
-            width = DefaultWidth,
-            height = DefaultHeight,
-            mode = FullScreenMode.Windowed,
+            width = Screen.currentResolution.width > 0 ? Screen.currentResolution.width : 1920,
+            height = Screen.currentResolution.height > 0 ? Screen.currentResolution.height : 1080,
+            mode = FullScreenMode.FullScreenWindow,
             quality = QualitySettings.GetQualityLevel(),
             fpsLimit = 60,
             vsync = false,
@@ -106,7 +107,7 @@ public static class GameSettings
     {
         Values v = Current;
         ApplyAudio(v);
-        ApplyDisplay(v);
+        ApplyDisplay(v, HasSavedDisplay && !IsTestWindow);
         EnsureAudioHook();
     }
 
@@ -119,7 +120,7 @@ public static class GameSettings
         ApplyAudio(v);
         bool displayChanged = before.width != v.width || before.height != v.height || before.mode != v.mode
                               || before.quality != v.quality || before.fpsLimit != v.fpsLimit || before.vsync != v.vsync;
-        if (displayChanged) ApplyDisplay(v);
+        if (displayChanged) ApplyDisplay(v, !IsTestWindow);
         Changed?.Invoke();
     }
 
@@ -156,14 +157,20 @@ public static class GameSettings
         AudioChannel.RefreshAll();
     }
 
-    private static void ApplyDisplay(Values v)
+    /// <summary>설정 창에서 화면 설정을 한 번이라도 저장했는가.</summary>
+    private static bool HasSavedDisplay => PlayerPrefs.HasKey(P + "Width");
+
+    /// <summary>한 PC에서 창 두 개로 테스트하는 실행 인자 (-testwindow).</summary>
+    private static bool IsTestWindow => Array.IndexOf(System.Environment.GetCommandLineArgs(), "-testwindow") >= 0;
+
+    private static void ApplyDisplay(Values v, bool applyResolution)
     {
         if (QualitySettings.names.Length > 0 && v.quality != QualitySettings.GetQualityLevel())
             QualitySettings.SetQualityLevel(Mathf.Clamp(v.quality, 0, QualitySettings.names.Length - 1), true);
         QualitySettings.vSyncCount = v.vsync ? 1 : 0;
         Application.targetFrameRate = v.vsync || v.fpsLimit <= 0 ? -1 : v.fpsLimit;
         // (에디터 Game 뷰에서는 해상도/화면 모드가 바뀌지 않는다 - 빌드에서만 적용된다)
-        Screen.SetResolution(v.width, v.height, v.mode);
+        if (applyResolution) Screen.SetResolution(v.width, v.height, v.mode);
     }
 
     #endregion
