@@ -451,18 +451,19 @@ namespace LastTruck
             _keyHints.style.top = new Length(35f, LengthUnit.Percent);   // 줄이 늘어서 위로 (아래 가방 칸과 겹치지 않게)
             _keyHints.style.alignItems = Align.FlexEnd;
 
-            _keyHints.Add(MakeKeyHint("이동", "WASD"));
-            _keyHints.Add(MakeKeyHint("달리기", "Shift"));
-            _keyHints.Add(MakeKeyHint("점프", "Space"));
-            _keyHints.Add(MakeKeyHint("채집 (꾹)", "E"));
+            // 키 이름은 설정 창 [조작키]에서 바꾼 값을 따른다 (KeyBindings)
+            _keyHints.Add(MakeKeyHint("이동", KeyBindings.DisplayName(KeyBindings.Get(GameAction.MoveForward)) + KeyBindings.DisplayName(KeyBindings.Get(GameAction.MoveLeft)) + KeyBindings.DisplayName(KeyBindings.Get(GameAction.MoveBack)) + KeyBindings.DisplayName(KeyBindings.Get(GameAction.MoveRight))));
+            _keyHints.Add(MakeKeyHint("달리기", KeyBindings.DisplayName(KeyBindings.Get(GameAction.Sprint))));
+            _keyHints.Add(MakeKeyHint("점프", KeyBindings.DisplayName(KeyBindings.Get(GameAction.Jump))));
+            _keyHints.Add(MakeKeyHint("채집 (꾹)", KeyBindings.DisplayName(KeyBindings.Get(GameAction.Interact))));
             _keyHints.Add(MakeKeyHint("공격 / 사용", "클릭"));
-            _keyHints.Add(MakeKeyHint("트럭 메뉴", "Tab"));
-            _keyHints.Add(MakeKeyHint("배낭", "B"));
+            _keyHints.Add(MakeKeyHint("트럭 메뉴", KeyBindings.DisplayName(KeyBindings.Get(GameAction.Inventory))));
+            _keyHints.Add(MakeKeyHint("배낭", KeyBindings.DisplayName(KeyBindings.Get(GameAction.Backpack))));
             _keyHints.Add(MakeKeyHint("지도", "M"));
             _keyHints.Add(MakeKeyHint("임무 확인", "J"));
             _keyHints.Add(MakeKeyHint("생존 임무", "K"));
             // HUD는 메뉴에서 한 번 만들어지므로(그때는 아직 오프라인) 부활 안내는 항상 만들어 두고, 멀티플레이일 때만 보인다 (UpdateKeyHints)
-            _reviveHint = MakeKeyHint("부활", "F");
+            _reviveHint = MakeKeyHint("부활", KeyBindings.DisplayName(KeyBindings.Get(GameAction.Interact)));   // 부활은 상호작용 키 (PlayerReviver)
             _keyHints.Add(_reviveHint);
             root.Add(_keyHints);
             UpdateKeyHints();

@@ -1030,7 +1030,7 @@ namespace Combat
             switch (stats.behavior)
             {
                 case WeaponBehavior.Hitscan:
-                    if (Input.GetMouseButtonDown(0))
+                    if (KeyBindings.Down(GameAction.Attack))
                     {
                         _pressVetoed = RaycastHitsWorldInteractable(stats.range);
                         if (!_pressVetoed && Time.time >= _nextFireTime)
@@ -1053,7 +1053,7 @@ namespace Combat
                     break;
 
                 case WeaponBehavior.MeleeArc:
-                    if (Input.GetMouseButtonDown(0))
+                    if (KeyBindings.Down(GameAction.Attack))
                     {
                         _pressVetoed = RaycastHitsWorldInteractable(stats.range);
                         if (!_pressVetoed && Time.time >= _nextFireTime)
@@ -1076,10 +1076,10 @@ namespace Combat
                     break;
 
                 case WeaponBehavior.ContinuousCone:
-                    if (Input.GetMouseButtonDown(0))
+                    if (KeyBindings.Down(GameAction.Attack))
                         _pressVetoed = RaycastHitsWorldInteractable(stats.range);
 
-                    if (!_pressVetoed && Input.GetMouseButton(0))
+                    if (!_pressVetoed && KeyBindings.Held(GameAction.Attack))
                     {
                         // 근처에 적이 있으면 그쪽으로, 없으면 지금 바라보는 방향으로 그대로 뿜는다
                         AutoFaceNearestTarget(stats.range);
@@ -1110,7 +1110,7 @@ namespace Combat
                             }
                         }
                     }
-                    else if (_isFlameActive && (Input.GetMouseButtonUp(0) || !Input.GetMouseButton(0)))
+                    else if (_isFlameActive && (KeyBindings.Up(GameAction.Attack) || !KeyBindings.Held(GameAction.Attack)))
                     {
                         StopFlameEffect();
                         StartAttackRecovery(stats.cooldown);
@@ -1118,7 +1118,7 @@ namespace Combat
                     break;
 
                 case WeaponBehavior.ChargeAndRelease:
-                    if (Input.GetMouseButtonDown(0))
+                    if (KeyBindings.Down(GameAction.Attack))
                     {
                         _pressVetoed = RaycastHitsWorldInteractable(stats.range);
                         if (!_pressVetoed)
@@ -1128,11 +1128,11 @@ namespace Combat
                             SetCharging(true);
                         }
                     }
-                    else if (_isCharging && Input.GetMouseButton(0))
+                    else if (_isCharging && KeyBindings.Held(GameAction.Attack))
                     {
                         AutoFaceNearestTarget(stats.range);
                     }
-                    else if (Input.GetMouseButtonUp(0) && _isCharging)
+                    else if (KeyBindings.Up(GameAction.Attack) && _isCharging)
                     {
                         SetCharging(false);
                         float fraction = GetChargeFraction(stats);
@@ -1156,7 +1156,7 @@ namespace Combat
                         // 박격포처럼: 첫 클릭 = 조준(떨어질 곳과 날아가는 길이 보인다), 한 번 더 클릭 = 던지기, Esc/우클릭 = 취소
                         if (!_grenadeAiming)
                         {
-                            if (Input.GetMouseButtonDown(0))
+                            if (KeyBindings.Down(GameAction.Attack))
                             {
                                 _pressVetoed = RaycastHitsWorldInteractable(stats.range);
                                 if (!_pressVetoed && Time.time >= _nextFireTime)
@@ -1168,7 +1168,7 @@ namespace Combat
                             Vector3 aimTarget = UpdateGrenadeAim(stats);
                             if (Input.GetMouseButtonDown(1) || Input.GetKeyDown(KeyCode.Escape))
                                 EndGrenadeAim();
-                            else if (Input.GetMouseButtonDown(0))
+                            else if (KeyBindings.Down(GameAction.Attack))
                             {
                                 _nextFireTime = Time.time + stats.cooldown;
                                 EndGrenadeAim();
@@ -1179,7 +1179,7 @@ namespace Combat
                             }
                         }
                     }
-                    else if (Input.GetMouseButtonDown(0))
+                    else if (KeyBindings.Down(GameAction.Attack))
                     {
                         _pressVetoed = RaycastHitsWorldInteractable(stats.range);
                         if (!_pressVetoed && Time.time >= _nextFireTime)
@@ -2107,7 +2107,7 @@ namespace Combat
             if (!handEmpty || _fistAttacking)
                 return;
 
-            if (Input.GetMouseButtonDown(0) && Time.time >= _nextFistTime)
+            if (KeyBindings.Down(GameAction.Attack) && Time.time >= _nextFistTime)
             {
                 bool vetoed = RaycastHitsWorldInteractable(fistStrikeRadius);
                 if (!vetoed)

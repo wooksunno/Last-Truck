@@ -110,7 +110,7 @@ private void Update()
 
             // 수리/강화 키트는 트럭 옆에서 쓰는 일이 많다: 화면 가운데에 트럭이 있어도 클릭을 막지 않는다 (UI 위만 막는다)
             bool kit = hasEdible && (edible.repairFraction > 0f || edible.weaponUpgrade);
-            if (Input.GetMouseButtonDown(0))
+            if (KeyBindings.Down(GameAction.Attack))
             {
                 bool blocked = kit ? IsPointerOverUi() : IsPressBlocked();
                 _pressVetoed = !canEat || blocked;
@@ -120,11 +120,11 @@ private void Update()
                     LastTruck.HudToast.Show(NoUseReason(hand.item, edible));
                 }
             }
-            if (Input.GetMouseButtonUp(0))
+            if (KeyBindings.Up(GameAction.Attack))
                 _pressVetoed = false;
 
             bool popupOpen = GameUIController.Instance != null && GameUIController.Instance.IsPopupOpen;
-            bool holding = canEat && !_pressVetoed && !popupOpen && Input.GetMouseButton(0);
+            bool holding = canEat && !_pressVetoed && !popupOpen && KeyBindings.Held(GameAction.Attack);
 
             // 먹는 동안 팔을 입으로 올리고 고개를 까딱이는 몸짓
             if (_pose == null) _pose = ActionPose.For(gameObject);

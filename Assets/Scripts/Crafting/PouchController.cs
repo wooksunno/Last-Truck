@@ -30,10 +30,10 @@ namespace CraftingSystem
             GameUIController ui = GameUIController.Instance;
             if (_pouch == null || ui == null || LastTruck.Networking.ChatHud.IsTyping) return;
 
-            bool keyOpen = Input.GetKeyDown(pouchKey);
+            bool keyOpen = KeyBindings.Down(GameAction.Backpack);   // 배낭 키 (설정 창 [조작키], 기본 B)
             bool holding = IsHoldingBackpack();
-            bool clickOpen = holding && Input.GetMouseButtonDown(0) && !IsPointerOverUi();
-            bool eOpen = holding && Input.GetKeyDown(KeyCode.E) && (_interact == null || !_interact.HasNearbyInteractable);
+            bool clickOpen = holding && KeyBindings.Down(GameAction.Attack) && !IsPointerOverUi();
+            bool eOpen = holding && KeyBindings.Down(GameAction.Interact) && (_interact == null || !_interact.HasNearbyInteractable);
             if (!keyOpen && !clickOpen && !eOpen) return;
 
             if (ui.IsPopupOpen)
