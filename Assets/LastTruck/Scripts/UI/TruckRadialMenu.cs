@@ -31,7 +31,8 @@ namespace LastTruck
         private const float NodeSize = 132f;
         private const float Deadzone = 52f;
         private const float MaxCursor = 150f;
-        private const float MouseSensitivity = 14f;
+        // 마우스 이동량 배율 (설정창 마우스 감도도 곱한다). 예전 14는 버튼까지 밀기에 굼떴다.
+        private const float MouseSensitivity = 22f;
         private const float HoldSeconds = 0.3f;
 
         private static readonly string[] Names = { "보관함", "제작", "가공", "도감", "강화", "도전과제" };
@@ -191,11 +192,12 @@ namespace LastTruck
             root.pickingMode = PickingMode.Ignore;
             root.styleSheets.Add(uss);
 
-            // 어둡게 깔기
+            // 화면 가장자리만 어둡게 (예전: 화면 전체를 38% 검게 덮어서 탁하고 답답했다)
             _overlay = new VisualElement { pickingMode = PickingMode.Ignore };
             _overlay.style.position = Position.Absolute;
             _overlay.style.left = 0; _overlay.style.top = 0; _overlay.style.right = 0; _overlay.style.bottom = 0;
-            _overlay.style.backgroundColor = new Color(0f, 0f, 0f, 0.38f);
+            _overlay.style.backgroundImage = new StyleBackground(VignetteTexture());
+            _overlay.style.unityBackgroundScaleMode = ScaleMode.StretchToFill;
             _overlay.style.display = DisplayStyle.None;
             root.Add(_overlay);
 
@@ -212,16 +214,24 @@ namespace LastTruck
 
             float c = WheelSize * 0.5f;
 
-            // 바깥 원판
+            // 바깥 원판: 남색 유리판 + 금빛 테두리 + 항목을 잇는 고리 (예전: 갈색 판 스프라이트를 크게 늘려 써서 뭉개지고 탁했다)
             var disc = new VisualElement { pickingMode = PickingMode.Ignore };
             _disc = disc;
             disc.style.position = Position.Absolute;
             float discSize = (RingRadius + NodeSize * 0.62f) * 2f;
             disc.style.left = c - discSize * 0.5f; disc.style.top = c - discSize * 0.5f;
             disc.style.width = discSize; disc.style.height = discSize;
-            disc.style.backgroundImage = new StyleBackground(skin.roundBrownDark);
-            disc.style.unityBackgroundImageTintColor = skin.ThemeTint(skin.roundBrownDark, new Color(0.55f, 0.46f, 0.4f, 0.78f));
+            disc.style.backgroundImage = new StyleBackground(DiscTexture(RingRadius / (discSize * 0.5f)));
             wheel.Add(disc);
+
+            // 고른 항목 쪽을 비추는 부채꼴 빛 (원판과 같은 크기, 돌려서 방향을 맞춘다)
+            _glow = new VisualElement { pickingMode = PickingMode.Ignore };
+            _glow.style.position = Position.Absolute;
+            _glow.style.left = c - discSize * 0.5f; _glow.style.top = c - discSize * 0.5f;
+            _glow.style.width = discSize; _glow.style.height = discSize;
+            _glow.style.backgroundImage = new StyleBackground(WedgeTexture(85f / (discSize * 0.5f)));
+            _glow.style.opacity = 0f;
+            wheel.Add(_glow);
 
             // 가운데 원 + 이름
             _center = new VisualElement { pickingMode = PickingMode.Ignore };
@@ -344,7 +354,7 @@ namespace LastTruck
             }
 
             // 가상 커서: 마우스 이동량을 쌓는다 (커서는 잠겨 있다)
-            Vector2 delta = new Vector2(Input.GetAxisRaw("Mouse X"), Input.GetAxisRaw("Mouse Y")) * MouseSensitivity;
+            Vector2 delta = new Vector2(Input.GetAxisRaw("Mouse X"), Input.GetAxisRaw("Mouse Y")) * MouseSensitivity * SettingsMenu.MouseSensitivity;
             _v += delta;
             if (_v.magnitude > MaxCursor) _v = _v.normalized * MaxCursor;
             _index = SelectIndex(_v, Deadzone, Count);
@@ -443,10 +453,125 @@ namespace LastTruck
                 _centerIcon.style.display = DisplayStyle.Flex;
             }
 
-            // 가상 커서 점 (위가 +y 이므로 화면 y는 부호를 뒤집는다)
+            // 가상 커서 점: 끝까지 밀면 항목 원 위에 닿게 (예전에는 0.7배라 항목의 절반 거리에서 멈춰 "마우스가 느리다"고 느꼈다)
+            // (위가 +y 이므로 화면 y는 부호를 뒤집는다)
             float c = WheelSize * 0.5f;
-            _cursor.style.left = c + _v.x * 0.7f - 11f;
-            _cursor.style.top = c - _v.y * 0.7f - 11f;
+            Vector2 dot = _v / MaxCursor * (RingRadius * 0.92f);
+            _cursor.style.left = c + dot.x - 11f;
+            _cursor.style.top = c - dot.y - 11f;
+
+            // 고른 방향을 비추는 부채꼴 빛
+            float glowTarget = _index >= 0 ? 1f : 0f;
+            _glowAlpha = instant ? glowTarget : Mathf.MoveTowards(_glowAlpha, glowTarget, dt * 8f);
+            _glow.style.opacity = _glowAlpha;
+            if (_index >= 0)
+            {
+                float targetAngle = 360f / Count * _index;
+                _glowAngle = (instant || _glowAlpha < 0.05f) ? targetAngle : Mathf.MoveTowardsAngle(_glowAngle, targetAngle, dt * 900f);
+                _glow.style.rotate = new Rotate(new Angle(_glowAngle, AngleUnit.Degree));
+            }
+        }
+
+        private float _glowAlpha, _glowAngle;
+        private VisualElement _glow;
+
+        // ---------------------------------------------------------------- 배경 그림 (코드로 만든다)
+
+        private static Texture2D _vignetteTex, _discTex, _wedgeTex;
+        private static readonly Color Navy = new Color(0.05f, 0.07f, 0.13f);
+        private static readonly Color Gold = new Color(0.98f, 0.82f, 0.46f);
+
+        /// <summary>화면 가장자리만 어둡게 (가운데는 게임이 비쳐 보인다). 예전의 화면 전체 검은 막 대신.</summary>
+        private static Texture2D VignetteTexture()
+        {
+            if (_vignetteTex != null) return _vignetteTex;
+            const int n = 128;
+            var t = NewTex(n);
+            var px = new Color[n * n];
+            for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++)
+            {
+                float dx = (x + 0.5f) / n * 2f - 1f, dy = (y + 0.5f) / n * 2f - 1f;
+                float r = Mathf.Sqrt(dx * dx + dy * dy);
+                float a = Mathf.Lerp(0.08f, 0.62f, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.25f, 1.15f, r)));
+                px[y * n + x] = new Color(Navy.r * 0.5f, Navy.g * 0.5f, Navy.b * 0.6f, a);
+            }
+            t.SetPixels(px); t.Apply();
+            return _vignetteTex = t;
+        }
+
+        /// <summary>바퀴 원판: 남색 유리판(가운데 조금 더 진하게) + 금빛 테두리 + 항목이 놓인 자리를 잇는 가는 금빛 고리.</summary>
+        private static Texture2D DiscTexture(float trackRatio)
+        {
+            if (_discTex != null) return _discTex;
+            const int n = 512;
+            var t = NewTex(n);
+            var px = new Color[n * n];
+            float aa = 1.5f / n;   // 가장자리 부드럽게 (픽셀 1.5개 폭)
+            for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++)
+            {
+                float dx = (x + 0.5f) / n - 0.5f, dy = (y + 0.5f) / n - 0.5f;
+                float r = Mathf.Sqrt(dx * dx + dy * dy) * 2f;   // 0 가운데 ~ 1 가장자리
+                float inside = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(1f - aa * 2f, 1f, r));
+                if (inside <= 0f) { px[y * n + x] = new Color(0, 0, 0, 0); continue; }
+
+                // 남색 판: 가운데 0.94 → 가장자리 0.86, 바깥쪽이 살짝 밝다
+                // (많이 비치면 붉은 흙바닥이 섞여 보랏빛으로 탁해졌다)
+                Color c = Color.Lerp(Navy, new Color(0.13f, 0.17f, 0.29f), r * r);
+                float a = Mathf.Lerp(0.94f, 0.86f, r);
+                // 금빛 바깥 테두리 (두께 약 1.2%) + 안쪽에 아주 옅은 두 번째 줄
+                float rim = Band(r, 0.982f, 0.012f, aa);
+                float rim2 = Band(r, 0.945f, 0.004f, aa) * 0.35f;
+                // 항목 자리를 잇는 고리
+                float track = Band(r, trackRatio, 0.006f, aa) * 0.42f;
+                float gold = Mathf.Clamp01(rim + rim2 + track);
+                c = Color.Lerp(c, Gold, gold);
+                a = Mathf.Lerp(a, 0.95f, gold);
+                px[y * n + x] = new Color(c.r, c.g, c.b, a * inside);
+            }
+            t.SetPixels(px); t.Apply();
+            return _discTex = t;
+        }
+
+        /// <summary>고른 항목 쪽 부채꼴 빛 (위쪽 60°, 바깥으로 갈수록 밝다). 요소를 돌려서 방향을 맞춘다.</summary>
+        private static Texture2D WedgeTexture(float innerRatio)
+        {
+            if (_wedgeTex != null) return _wedgeTex;
+            const int n = 256;
+            var t = NewTex(n);
+            var px = new Color[n * n];
+            float half = 180f / Count;
+            for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++)
+            {
+                float dx = (x + 0.5f) / n - 0.5f, dy = (y + 0.5f) / n - 0.5f;   // 텍스처 y는 위가 +
+                float r = Mathf.Sqrt(dx * dx + dy * dy) * 2f;
+                float ang = Mathf.Abs(Mathf.Atan2(dx, dy) * Mathf.Rad2Deg);      // 위쪽 0°
+                float angMask = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(half - 6f, half, ang));
+                float radMask = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(innerRatio, innerRatio + 0.12f, r)) *
+                                (1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.93f, 0.99f, r)));
+                float a = angMask * radMask * Mathf.Lerp(0.10f, 0.42f, Mathf.InverseLerp(innerRatio, 0.95f, r));
+                px[y * n + x] = new Color(Gold.r, Gold.g, Gold.b, a);
+            }
+            t.SetPixels(px); t.Apply();
+            return _wedgeTex = t;
+        }
+
+        private static float Band(float r, float center, float halfWidth, float aa)
+        {
+            float d = Mathf.Abs(r - center) - halfWidth;
+            return 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0f, aa * 2f, d));
+        }
+
+        private static Texture2D NewTex(int n)
+        {
+            return new Texture2D(n, n, TextureFormat.RGBA32, false)
+            {
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear,
+                hideFlags = HideFlags.DontSave,
+            };
         }
     }
 }

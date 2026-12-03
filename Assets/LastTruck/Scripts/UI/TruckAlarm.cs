@@ -396,7 +396,7 @@ namespace LastTruck
         {
             _banner = new VisualElement { pickingMode = PickingMode.Ignore };
             _banner.style.position = Position.Absolute;
-            _banner.style.top = 118;
+            _banner.style.top = 204;   // 위쪽 가운데 트럭 체력 막대(TruckBossBar, 134~196) 아래
             _banner.style.left = new Length(50f, LengthUnit.Percent);
             _banner.style.translate = new Translate(new Length(-50f, LengthUnit.Percent), 0);
             _banner.style.flexDirection = FlexDirection.Row;
