@@ -1030,6 +1030,7 @@ Shader "LastTruck/ToonWorld Impostor"
 			// AtmosphereController / PastelLook 이 매 프레임 넣는 전역 값 (ToonWorld 와 같은 이름)
 			float _GameNightFactor;
 			float _GameWeatherFog;
+			float _GameSnowCover;   // 땅에 쌓인 눈 (CozyWeatherBridge가 설정, 0 ~ 1) — ToonWorld와 같은 눈 계산
 			float4 _LT_HazeColor;
 			float4 _LT_HazeParams;
 			float _LT_Pastel;
@@ -1042,10 +1043,33 @@ Shader "LastTruck/ToonWorld Impostor"
 				return max( lit, mid * _MidTone );
 			}
 
+			// 눈 쌓임: ToonWorld.shader 의 눈 계산과 같은 식 (먼 나무가 가까운 나무처럼 윗면부터 하얘진다)
+			float LT_SnowHash( float2 p ) { return frac( sin( dot( p, float2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
+			float LT_SnowNoise( float2 p )
+			{
+				float2 c = floor( p ), f = frac( p );
+				f = f * f * ( 3.0 - 2.0 * f );
+				return lerp( lerp( LT_SnowHash( c ), LT_SnowHash( c + float2( 1, 0 ) ), f.x ),
+				             lerp( LT_SnowHash( c + float2( 0, 1 ) ), LT_SnowHash( c + float2( 1, 1 ) ), f.x ), f.y );
+			}
+			half3 LT_ApplySnow( half3 albedo, half3 N, float3 positionWS )
+			{
+				half snowAmt = ( half )saturate( _GameSnowCover );
+				if ( snowAmt <= 0.001h ) return albedo;
+				float2 sp = positionWS.xz;
+				half sn = ( half )( LT_SnowNoise( sp * 0.12 ) * 0.6 + LT_SnowNoise( sp * 0.55 + 17.3 ) * 0.4 );
+				half up = ( half )smoothstep( 0.5, 0.6, ( float )N.y );
+				half th = 0.98h - 0.55h * snowAmt - 0.18h * snowAmt * snowAmt * snowAmt;
+				half cover = smoothstep( th, th + 0.04h, sn * 0.7h + up * 0.3h ) * up;
+				cover *= ( half )smoothstep( -6.0, -4.0, positionWS.y );
+				return lerp( albedo, half3( 0.92h, 0.95h, 1.0h ), cover );
+			}
+
 			// 임포스터는 구운 노멀이 이미 면 단위라서 N 과 smoothN 을 같은 값으로 쓴다
 			half3 LT_ToonImpostorLighting( half3 albedo, half3 N, float3 positionWS, float4 positionCS, float4 shadowCoord )
 			{
 				N = normalize( N );
+				albedo = LT_ApplySnow( albedo, N, positionWS );
 				half3 smoothN = N;
 				half4 shadowMask = unity_ProbesOcclusion;
 

@@ -85,9 +85,13 @@ public static class StylizedWaterApplier
     }
 
     const string Folder = "Assets/Scenes/MiningMapAssets/Water";
-    const string LakeMatPath = Folder + "/LT_Water_Lake.mat";   // 호수·연못·강·동굴 호수
-    const string SeaMatPath = Folder + "/LT_Water_Sea.mat";     // 폐허 도시 둘레 바다
+    public const string RiverMatPath = Folder + "/LT_Water_River.mat";   // 강: PP_Water_01/02 평면 (땅 아래 깔려 강바닥·낮은 땅에 드러남)
+    public const string PondMatPath = Folder + "/LT_Water_Pond.mat";     // 웅덩이: 호수·연못·동굴 호수·숲 연못
+    public const string SeaMatPath = Folder + "/LT_Water_Sea.mat";       // 바다: 폐허 도시 둘레
+    const string LegacyLakeMatPath = Folder + "/LT_Water_Lake.mat";      // 예전 이름 (강+웅덩이 공용)
     const string PresetPath = "Assets/Stylized Water 3/Materials/StylizedWater3_Default.mat";
+
+    public enum WaterKind { River, Pond, Sea }
 
     [MenuItem("Tools/Last Truck/Water: Apply Stylized Water 3 (Open Scene)")]
     static void ApplyMenu()
@@ -97,52 +101,80 @@ public static class StylizedWaterApplier
         Debug.Log(sb.ToString());
     }
 
+    // 원래 파란 임시 물 재질이거나 이미 바꾼 물 재질인 칸이면 그 물의 종류, 아니면 null
+    public static WaterKind? KindOfSlot(Renderer r, Material m)
+    {
+        if (m == null) return null;
+        string n = m.name;
+        if (n == "TD_Water" || n == "LT_Water_Sea") return WaterKind.Sea;
+        bool water = (n == "PP_Standard_Material_Transparent" && r.name.Contains("Water"))
+                     || n == "ForestPondWater" || n == "LT_Water_Lake" || n == "LT_Water_Pond" || n == "LT_Water_River";
+        if (!water) return null;
+        return r.name.StartsWith("PP_Water_0") ? WaterKind.River : WaterKind.Pond;
+    }
+
     // 재질 이름에 "Water"가 들어가야 FishingController가 물로 인식한다.
+    // 다시 실행해도 재질 값은 건드리지 않는다 (처음 만들 때만 기본값을 넣는다) → 확정·직접 조정한 값이 보존된다.
     public static void Apply(StringBuilder sb)
     {
-        var lake = GetOrCreateMaterial(LakeMatPath);
-        var sea = GetOrCreateMaterial(SeaMatPath);
-        SetupLake(lake);
-        SetupSea(sea);
+        var pond = GetPond();
+        var river = GetOrCopy(RiverMatPath, PondMatPath, SetupLake);
+        var sea = GetOrCopy(SeaMatPath, null, SetupSea);
         AssetDatabase.SaveAssets();
 
         var scene = EditorSceneManager.GetActiveScene();
-        int lakeCount = 0, seaCount = 0;
+        int riverCount = 0, pondCount = 0, seaCount = 0;
         foreach (var r in Object.FindObjectsByType<Renderer>(FindObjectsInactive.Include, FindObjectsSortMode.None))
         {
             if (r.gameObject.scene != scene || r is ParticleSystemRenderer) continue;
             var mats = r.sharedMaterials;
-            bool changed = false;
+            bool isWater = false, changed = false;
             for (int i = 0; i < mats.Length; i++)
             {
-                var m = mats[i];
-                if (m == null) continue;
-                Material target = null;
-                if (m.name == "PP_Standard_Material_Transparent" && r.name.Contains("Water")) target = lake;
-                else if (m.name == "ForestPondWater") target = lake;
-                else if (m.name == "TD_Water") target = sea;
-                if (target == null) continue;
+                var kind = KindOfSlot(r, mats[i]);
+                if (kind == null) continue;
+                isWater = true;
+                var target = kind == WaterKind.River ? river : kind == WaterKind.Sea ? sea : pond;
+                if (kind == WaterKind.River) riverCount++; else if (kind == WaterKind.Sea) seaCount++; else pondCount++;
+                if (mats[i] == target) continue;
                 mats[i] = target;
                 changed = true;
-                if (target == lake) lakeCount++; else seaCount++;
             }
-            if (!changed) continue;
+            if (!isWater) continue;
+            if (!changed && r.shadowCastingMode == UnityEngine.Rendering.ShadowCastingMode.Off) continue;
             Undo.RecordObject(r, "Apply Stylized Water 3");
             r.sharedMaterials = mats;
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;   // 물은 그림자를 드리우지 않는다
             PrefabUtility.RecordPrefabInstancePropertyModifications(r);
+            EditorSceneManager.MarkSceneDirty(scene);
         }
-        EditorSceneManager.MarkSceneDirty(scene);
-        sb.AppendLine("lake renderers=" + lakeCount + " sea renderers=" + seaCount + " (scene " + scene.name + ", 저장은 따로)");
+        sb.AppendLine("river=" + riverCount + " pond=" + pondCount + " sea=" + seaCount + " (scene " + scene.name + ", 저장은 따로)");
     }
 
-    static Material GetOrCreateMaterial(string path)
+    // 웅덩이 재질: 예전 LT_Water_Lake가 있으면 이름만 바꿔 쓴다 (GUID 유지 → 씬 연결 유지)
+    static Material GetPond()
+    {
+        var mat = AssetDatabase.LoadAssetAtPath<Material>(PondMatPath);
+        if (mat != null) return mat;
+        if (AssetDatabase.LoadAssetAtPath<Material>(LegacyLakeMatPath) != null)
+        {
+            AssetDatabase.RenameAsset(LegacyLakeMatPath, "LT_Water_Pond");
+            return AssetDatabase.LoadAssetAtPath<Material>(PondMatPath);
+        }
+        return GetOrCopy(PondMatPath, null, SetupLake);
+    }
+
+    // 없으면 copyFrom(없으면 SW3 Default 프리셋 + setup)에서 복사해 만든다
+    static Material GetOrCopy(string path, string copyFrom, System.Action<Material> setup)
     {
         var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
         if (mat != null) return mat;
         if (!AssetDatabase.IsValidFolder(Folder)) AssetDatabase.CreateFolder("Assets/Scenes/MiningMapAssets", "Water");
-        AssetDatabase.CopyAsset(PresetPath, path);
-        return AssetDatabase.LoadAssetAtPath<Material>(path);
+        bool fromExisting = copyFrom != null && AssetDatabase.LoadAssetAtPath<Material>(copyFrom) != null;
+        AssetDatabase.CopyAsset(fromExisting ? copyFrom : PresetPath, path);
+        mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (!fromExisting) setup(mat);
+        return mat;
     }
 
     static void Toggle(Material m, string prop, string keyword, bool on)

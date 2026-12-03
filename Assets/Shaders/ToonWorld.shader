@@ -37,6 +37,10 @@ Shader "LastTruck/ToonWorld"
         _RimColor ("Rim Light Color", Color) = (1,0.95,0.85,1)
         _RimPower ("Rim Light Power", Range(0.5,6)) = 2.5
 
+        [Header(Snow)]
+        // 눈 날씨에 땅·윗면에 눈이 쌓이는 정도 (CozyWeatherBridge가 넣는 _GameSnowCover × 이 값). 0이면 이 재질에는 눈이 안 쌓인다
+        _SnowReceive ("Snow Receive", Range(0,1)) = 1
+
         [Header(Emission)]
         _EmissionMap ("Emission Map", 2D) = "white" {}
         [HDR] _EmissionColor ("Emission", Color) = (0,0,0,1)
@@ -115,11 +119,14 @@ Shader "LastTruck/ToonWorld"
         float4 _VehRow0;
         float4 _VehRow1;
         float4 _VehRow2;
+        half _SnowReceive;
     CBUFFER_END
 
     // AtmosphereController가 매 프레임 설정 (낮 0 ~ 밤 1 / 날씨 안개 0 ~ 1)
     float _GameNightFactor;
     float _GameWeatherFog;
+    // 땅에 쌓인 눈 (CozyWeatherBridge가 설정, 0 없음 ~ 1 다 덮임. COZY가 없는 씬에서는 0)
+    float _GameSnowCover;
     // 공기 원근감 (AtmosphereController가 설정): 색 / (시작 m, 끝 m, 세기, 채도 빼기)
     float4 _LT_HazeColor;
     float4 _LT_HazeParams;
@@ -292,6 +299,16 @@ Shader "LastTruck/ToonWorld"
                 return max(lit, mid * _MidTone);
             }
 
+            // 눈 얼룩용 2D 값 노이즈 (0~1, 월드 xz)
+            float SnowHash(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
+            float SnowNoise(float2 p)
+            {
+                float2 c = floor(p), f = frac(p);
+                f = f * f * (3.0 - 2.0 * f);
+                return lerp(lerp(SnowHash(c), SnowHash(c + float2(1, 0)), f.x),
+                            lerp(SnowHash(c + float2(0, 1)), SnowHash(c + float2(1, 1)), f.x), f.y);
+            }
+
             half4 frag(Varyings i, bool frontFace : SV_IsFrontFace) : SV_Target
             {
                 UNITY_SETUP_INSTANCE_ID(i);
@@ -337,6 +354,23 @@ Shader "LastTruck/ToonWorld"
                 half greenDom = saturate((albedo.g - max(albedo.r, albedo.b)) * 3.0h);
                 albedo.r *= 1.0h - 0.16h * greenDom * sig;
                 albedo.b *= 1.0h + 0.30h * greenDom * sig;
+
+                // 눈 쌓임 (_GameSnowCover: 눈 날씨 동안 0 → 1). 0이면 계산하지 않아 원래와 똑같다.
+                //  - 위를 보는 면만 (가파른 비탈·벽은 안 쌓임). 월드 좌표 얼룩 노이즈로, 적을 땐 군데군데 → 많을수록 다 덮인다. 경계는 툰처럼 또렷하게.
+                //  - 동굴 바닥(y -10 ~ -16)에는 안 쌓이게 y -5 아래는 뺀다. 빛나는 재질(발광색이 있는 버섯 등)은 그만큼 덜 쌓인다.
+                half snowAmt = (half)saturate(_GameSnowCover) * _SnowReceive;
+                if (snowAmt > 0.001h)
+                {
+                    float2 sp = i.positionWS.xz;
+                    half sn = (half)(SnowNoise(sp * 0.12) * 0.6 + SnowNoise(sp * 0.55 + 17.3) * 0.4);   // 큰 얼룩 + 잔 얼룩
+                    half up = (half)smoothstep(0.5, 0.6, (float)N.y);
+                    // 쌓인 양이 많을수록 문턱이 내려가 넓게 덮인다. 덮인 넓이가 쌓인 양에 비례하게 맞춘 곡선 (30% → 약 1/4, 60% → 약 2/3, 100% → 전부)
+                    half th = 0.98h - 0.55h * snowAmt - 0.18h * snowAmt * snowAmt * snowAmt;
+                    half cover = smoothstep(th, th + 0.04h, sn * 0.7h + up * 0.3h) * up;
+                    cover *= (half)smoothstep(-6.0, -4.0, i.positionWS.y);
+                    cover *= 1.0h - saturate(max(_EmissionColor.r, max(_EmissionColor.g, _EmissionColor.b)));
+                    albedo = lerp(albedo, half3(0.92h, 0.95h, 1.0h), cover);
+                }
 
                 float4 shadowCoord = TransformWorldToShadowCoord(i.positionWS);
                 half4 shadowMask = unity_ProbesOcclusion;

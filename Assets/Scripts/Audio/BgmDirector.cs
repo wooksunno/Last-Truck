@@ -11,7 +11,7 @@ namespace LastTruck.Audio
     ///  - 게임 오버 → 서서히 꺼짐
     /// 낮↔밤이 바뀌면 크로스페이드로 자연스럽게 넘어가고, 곡이 끝나기 직전에 다음 곡과 겹쳐 넘어간다.
     /// 곡마다 녹음 크기가 달라서 TrackGain 으로 들리는 크기를 맞춘다.
-    /// 음량은 BgmDirector.Volume (PlayerPrefs "bgm_volume", 기본 0.45).
+    /// 음량은 BgmDirector.Volume (PlayerPrefs "bgm_volume", 기본 0.3).
     /// </summary>
     public class BgmDirector : MonoBehaviour
     {
@@ -50,7 +50,7 @@ namespace LastTruck.Audio
             {
                 if (_volume < 0f)
                 {
-                    try { _volume = PlayerPrefs.GetFloat("bgm_volume", 0.45f); } catch { _volume = 0.45f; }
+                    try { _volume = PlayerPrefs.GetFloat("bgm_volume", 0.3f); } catch { _volume = 0.3f; }
                 }
                 return _volume;
             }

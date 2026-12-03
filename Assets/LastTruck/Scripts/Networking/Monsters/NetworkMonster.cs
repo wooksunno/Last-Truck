@@ -622,6 +622,13 @@ namespace LastTruck.Networking
         /// <summary>에이전트가 계산한 다음 위치/방향을 실제 Transform에 반영 (NetworkTransform이 모두에게 동기화).</summary>
         private void ApplyAgentMovement()
         {
+            // 좀비는 물에 들어가지 않는다: 마른 땅에서 깊은 물로 내딛는 걸음은 막고 물가에서 기다린다
+            // (길찾기 지도에 수면도 길로 들어가 있어서 그냥 두면 물 위를 걸어 다닌다. 이미 물에 있으면 나갈 수 있게 둔다)
+            if (LastTruck.SwimWater.BlocksMonsterStep(transform.position, _agent.nextPosition, transform))
+            {
+                _agent.nextPosition = transform.position;
+                _agent.velocity = Vector3.zero;
+            }
             transform.position = _agent.nextPosition;
 
             Vector3 velocity = _agent.velocity;
@@ -656,7 +663,7 @@ namespace LastTruck.Networking
             // 쫓던 플레이어 유지 여부
             if (_targetPlayer != null)
             {
-                bool keep = _targetPlayer.IsAlive && !_targetPlayer.IsSeated &&
+                bool keep = _targetPlayer.IsAlive && !_targetPlayer.IsSeated && !IsSwimming(_targetPlayer) &&
                             HorizontalDistance(position, _targetPlayer.transform.position) <= lose;
                 if (!keep) _targetPlayer = null;
             }
@@ -670,6 +677,7 @@ namespace LastTruck.Networking
                 NetworkPlayer player = players[i];
                 if (player == null || !player.IsAlive || !player.gameObject.activeInHierarchy) continue;
                 if (player.IsSeated) continue; // 트럭에 탄 사람은 트럭을 공격한다
+                if (IsSwimming(player)) continue; // 헤엄치는 사람은 못 쫓아간다 → 트럭이나 다른 사람을 노린다
                 if (Lurker && _targetPlayer == null && Mathf.Abs(player.transform.position.y - position.y) > LurkMaxHeight) continue;
 
                 float distance = HorizontalDistance(position, player.transform.position);
@@ -681,6 +689,12 @@ namespace LastTruck.Networking
             }
 
             if (nearest != null) _targetPlayer = nearest;
+        }
+
+        private static bool IsSwimming(NetworkPlayer player)
+        {
+            var move = player != null ? player.GetComponent<NetworkPlayerMovement>() : null;
+            return move != null && move.IsSwimming;
         }
 
         /// <summary>독버섯 미끼에 이끌리는 중인가 (플레이어가 바로 곁에 있으면 플레이어가 먼저). 미끼를 돌려준다.</summary>

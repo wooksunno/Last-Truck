@@ -21,6 +21,7 @@ namespace CraftingSystem
         private Bounds _localBounds;
         private bool _hasBounds;
         private readonly Dictionary<Combat.Damageable, float> _lastHit = new Dictionary<Combat.Damageable, float>();
+        private readonly Collider[] _overlaps = new Collider[64];   // 달리는 동안 물리 틱마다 검사하므로 재사용
 
         private void Awake()
         {
@@ -74,8 +75,10 @@ namespace CraftingSystem
             float speed01 = Mathf.Clamp01(speed / (maxSpeed * 0.7f));
             int damage = Mathf.RoundToInt(_state.StatValue(TruckStat.Attack) * dmgMul * Mathf.Lerp(0.5f, 1f, speed01));
 
-            foreach (var col in Physics.OverlapBox(center, half, transform.rotation, ~0, QueryTriggerInteraction.Ignore))
+            int count = Physics.OverlapBoxNonAlloc(center, half, _overlaps, transform.rotation, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < count; i++)
             {
+                Collider col = _overlaps[i];
                 if (col.transform.IsChildOf(transform)) continue;
                 var target = col.GetComponentInParent<Combat.Damageable>();
                 if (target == null) continue;

@@ -24,6 +24,9 @@ namespace Combat
         private Transform _shooter;
         private bool _stuck;
 
+        // 날아가는 동안 매 프레임 검사하므로 결과 배열을 모든 화살이 같이 재사용한다 (한 번 검사한 결과는 바로 쓰고 끝난다)
+        private static readonly RaycastHit[] Hits = new RaycastHit[16];
+
         public float Gravity => gravity;
 
         // 멀티플레이: 다른 사람이 쏜 화살을 보여주기만 하는 복제 화살 (피해를 주지 않는다).
@@ -65,8 +68,8 @@ namespace Combat
 
             Vector3 dir = step / stepLength;
             Vector3 tip = transform.position + transform.forward * arrowLength;
-            RaycastHit[] hits = Physics.RaycastAll(tip, dir, stepLength, _hitMask, QueryTriggerInteraction.Ignore);
-            if (TryGetFirstValidHit(hits, out RaycastHit hit))
+            int count = Physics.RaycastNonAlloc(tip, dir, Hits, stepLength, _hitMask, QueryTriggerInteraction.Ignore);
+            if (TryGetFirstValidHit(count, out RaycastHit hit))
             {
                 OnHit(hit, dir);
                 return;
@@ -80,12 +83,13 @@ namespace Combat
                 Destroy(gameObject);
         }
 
-        private bool TryGetFirstValidHit(RaycastHit[] hits, out RaycastHit best)
+        private bool TryGetFirstValidHit(int count, out RaycastHit best)
         {
             best = default;
             float bestDist = float.MaxValue;
-            foreach (RaycastHit h in hits)
+            for (int i = 0; i < count; i++)
             {
+                RaycastHit h = Hits[i];
                 // 쏜 사람 자신의 콜라이더는 무시한다.
                 if (_shooter != null && h.collider.transform.IsChildOf(_shooter))
                     continue;

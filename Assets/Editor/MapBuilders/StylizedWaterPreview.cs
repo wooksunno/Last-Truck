@@ -5,28 +5,27 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 
-// 물 미리보기: 열린 씬의 물(LT_Water_Lake / LT_Water_Sea)에 Stylized Water 3 프리셋·물결 프로필을 잠깐 끼워 본다.
+// 물 미리보기: 열린 씬의 물(LT_Water_River / LT_Water_Pond / LT_Water_Sea)에 Stylized Water 3 프리셋·물결 프로필을 잠깐 끼워 본다.
 // - 프리셋 원본은 복사본(메모리)으로만 쓰고, 씬은 "변경됨"으로 표시하지 않는다.
 // - 미리보기 중에 씬을 저장하면 저장 직전에 원래 재질로 돌려놓고, 저장이 끝나면 미리보기를 다시 씌운다.
-// - 컴파일·플레이 진입 뒤에도 되돌릴 수 있도록, 원래 재질은 기억하지 않고 미리보기 재질 이름(LT_Water_Preview_<Lake|Sea>_...)으로 알아낸다.
-// - "확정"만 실제 재질 파일(LT_Water_Lake/Sea.mat)을 바꾼다.
+// - 컴파일·플레이 진입 뒤에도 되돌릴 수 있도록, 원래 재질은 기억하지 않고 미리보기 재질 이름(LT_Water_Preview_<River|Pond|Sea>_...)으로 알아낸다.
+// - "확정"만 실제 재질 파일(LT_Water_River/Pond/Sea.mat)을 바꾼다.
 [InitializeOnLoad]
 public static class StylizedWaterPreview
 {
     const string Menu = "Tools/Last Truck/Water/";
-    const string LakeAsset = "Assets/Scenes/MiningMapAssets/Water/LT_Water_Lake.mat";
-    const string SeaAsset = "Assets/Scenes/MiningMapAssets/Water/LT_Water_Sea.mat";
     const string PresetDir = "Assets/Stylized Water 3/Materials";
     const string ProfileDir = "Assets/Stylized Water 3/Profiles";
     const string Prefix = "LT_Water_Preview_";
 
-    enum Kind { Lake, Sea }
-    public enum Target { Lake = 0, Sea = 1, All = 2 }
+    enum Kind { River, Pond, Sea }
+    public enum Target { River = 0, Pond = 1, Sea = 2, All = 3 }
+    static readonly Kind[] AllKinds = { Kind.River, Kind.Pond, Kind.Sea };
 
     // 에디터를 끄기 전까지 유지 (컴파일해도 남는다)
     const string KeyPreset = "LTWaterPreview.Preset";     // -1 = 원래 재질
     const string KeyProfile = "LTWaterPreview.Profile";   // -1 = 프리셋 자체 물결
-    const string KeyTarget = "LTWaterPreview.Target";
+    const string KeyTarget = "LTWaterPreview.Target3";    // 강·웅덩이·바다로 나눈 뒤의 대상 (예전 값과 섞이지 않게 새 키)
 
     static int PresetIndex { get => SessionState.GetInt(KeyPreset, -1); set => SessionState.SetInt(KeyPreset, value); }
     static int ProfileIndex { get => SessionState.GetInt(KeyProfile, -1); set => SessionState.SetInt(KeyProfile, value); }
@@ -40,7 +39,7 @@ public static class StylizedWaterPreview
         EditorSceneManager.sceneSaving += (scene, path) =>
         {
             if (!AnyPreviewActive()) return;
-            Restore(Kind.Lake); Restore(Kind.Sea);
+            foreach (var k in AllKinds) Restore(k);
             reapplyAfterSave = true;
         };
         EditorSceneManager.sceneSaved += scene =>
@@ -80,10 +79,12 @@ public static class StylizedWaterPreview
         ApplyCurrent(true);
     }
 
-    [MenuItem(Menu + "미리보기 대상/호수·강", false, 120)] static void TargetLake() { SetTarget(Target.Lake); }
-    [MenuItem(Menu + "미리보기 대상/바다", false, 121)] static void TargetSea() { SetTarget(Target.Sea); }
-    [MenuItem(Menu + "미리보기 대상/전부", false, 122)] static void TargetAll() { SetTarget(Target.All); }
-    [MenuItem(Menu + "미리보기 대상/호수·강", true)] static bool TargetLakeCheck() { UnityEditor.Menu.SetChecked(Menu + "미리보기 대상/호수·강", CurrentTarget == Target.Lake); return true; }
+    [MenuItem(Menu + "미리보기 대상/강", false, 120)] static void TargetRiver() { SetTarget(Target.River); }
+    [MenuItem(Menu + "미리보기 대상/웅덩이", false, 121)] static void TargetPond() { SetTarget(Target.Pond); }
+    [MenuItem(Menu + "미리보기 대상/바다", false, 122)] static void TargetSea() { SetTarget(Target.Sea); }
+    [MenuItem(Menu + "미리보기 대상/전부", false, 123)] static void TargetAll() { SetTarget(Target.All); }
+    [MenuItem(Menu + "미리보기 대상/강", true)] static bool TargetRiverCheck() { UnityEditor.Menu.SetChecked(Menu + "미리보기 대상/강", CurrentTarget == Target.River); return true; }
+    [MenuItem(Menu + "미리보기 대상/웅덩이", true)] static bool TargetPondCheck() { UnityEditor.Menu.SetChecked(Menu + "미리보기 대상/웅덩이", CurrentTarget == Target.Pond); return true; }
     [MenuItem(Menu + "미리보기 대상/바다", true)] static bool TargetSeaCheck() { UnityEditor.Menu.SetChecked(Menu + "미리보기 대상/바다", CurrentTarget == Target.Sea); return true; }
     [MenuItem(Menu + "미리보기 대상/전부", true)] static bool TargetAllCheck() { UnityEditor.Menu.SetChecked(Menu + "미리보기 대상/전부", CurrentTarget == Target.All); return true; }
 
@@ -144,7 +145,7 @@ public static class StylizedWaterPreview
     static void ApplyCurrent(bool notify)
     {
         bool any = PresetIndex >= 0 || ProfileIndex >= 0;
-        foreach (Kind k in new[] { Kind.Lake, Kind.Sea })
+        foreach (Kind k in AllKinds)
         {
             if (any && Kinds().Contains(k)) Assign(k, Build(k));
             else Restore(k);
@@ -191,7 +192,8 @@ public static class StylizedWaterPreview
     static Kind? KindOf(Material m)
     {
         if (m == null) return null;
-        if (m.name == "LT_Water_Lake" || m.name.StartsWith(Prefix + "Lake_")) return Kind.Lake;
+        if (m.name == "LT_Water_River" || m.name.StartsWith(Prefix + "River_")) return Kind.River;
+        if (m.name == "LT_Water_Pond" || m.name.StartsWith(Prefix + "Pond_")) return Kind.Pond;
         if (m.name == "LT_Water_Sea" || m.name.StartsWith(Prefix + "Sea_")) return Kind.Sea;
         return null;
     }
@@ -260,15 +262,28 @@ public static class StylizedWaterPreview
     {
         switch (CurrentTarget)
         {
-            case Target.Lake: return new List<Kind> { Kind.Lake };
+            case Target.River: return new List<Kind> { Kind.River };
+            case Target.Pond: return new List<Kind> { Kind.Pond };
             case Target.Sea: return new List<Kind> { Kind.Sea };
-            default: return new List<Kind> { Kind.Lake, Kind.Sea };
+            default: return new List<Kind>(AllKinds);
         }
     }
 
-    static string AssetPath(Kind k) { return k == Kind.Lake ? LakeAsset : SeaAsset; }
+    static string AssetPath(Kind k)
+    {
+        return k == Kind.River ? StylizedWaterApplier.RiverMatPath : k == Kind.Pond ? StylizedWaterApplier.PondMatPath : StylizedWaterApplier.SeaMatPath;
+    }
     static string ShortName(string path) { return Path.GetFileNameWithoutExtension(path).Replace("StylizedWater3_", ""); }
-    static string TargetName() { return CurrentTarget == Target.Lake ? "호수·강" : CurrentTarget == Target.Sea ? "바다" : "전부"; }
+    static string TargetName()
+    {
+        switch (CurrentTarget)
+        {
+            case Target.River: return "강";
+            case Target.Pond: return "웅덩이";
+            case Target.Sea: return "바다";
+            default: return "전부";
+        }
+    }
 
     public static string Label()
     {

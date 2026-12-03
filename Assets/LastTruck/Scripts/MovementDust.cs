@@ -12,6 +12,7 @@ namespace LastTruck
         private ParticleSystem _ps;
 
         private static readonly Color DustColor = new Color(0.93f, 0.88f, 0.79f, 0.7f);
+        private static readonly Color SplashColor = new Color(0.9f, 0.97f, 1f, 0.85f);
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics() => _instance = null;
@@ -45,7 +46,20 @@ namespace LastTruck
             Instance.Emit(footPos, Vector3.zero, count, Mathf.Lerp(0.5f, 0.85f, k), Mathf.Lerp(1.4f, 3.2f, k));
         }
 
+        /// <summary>물보라 (흰 물빛). surfacePos = 수면 위 점. strength 0.3(헤엄치는 물결) ~ 2(높은 데서 뛰어듦).</summary>
+        public static void Splash(Vector3 surfacePos, float strength)
+        {
+            float k = Mathf.Clamp01(strength / 2f);
+            int count = Mathf.RoundToInt(Mathf.Lerp(2f, 16f, k));
+            Instance.Emit(surfacePos, Vector3.zero, count, Mathf.Lerp(0.3f, 0.7f, k), Mathf.Lerp(0.5f, 2.6f, k), SplashColor);
+        }
+
         private void Emit(Vector3 pos, Vector3 drift, int count, float size, float spread)
+        {
+            Emit(pos, drift, count, size, spread, DustColor);
+        }
+
+        private void Emit(Vector3 pos, Vector3 drift, int count, float size, float spread, Color color)
         {
             if (_ps == null) return;
 
@@ -58,7 +72,7 @@ namespace LastTruck
                 p.velocity = outward + drift + Vector3.up * Random.Range(0.15f, 0.5f);
                 p.startSize = size * Random.Range(0.7f, 1.3f);
                 p.startLifetime = Random.Range(0.45f, 0.8f);
-                p.startColor = DustColor;
+                p.startColor = color;
                 p.rotation = Random.Range(0f, 360f);
                 _ps.Emit(p, 1);
             }

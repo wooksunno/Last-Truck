@@ -62,8 +62,9 @@ namespace LastTruck
         public static Vector2 EditorTestMove;
 #endif
 
-        /// <summary>지금 헤엄치는 중인가 (싱글플레이 캐릭터).</summary>
-        public bool IsSwimming => _swimming;
+        /// <summary>지금 헤엄치는 중인가 (싱글/멀티 모두. 멀티플레이는 NetworkPlayerMovement가 정한다).</summary>
+        public bool IsSwimming => _networkControlled ? (_netMove != null && _netMove.IsSwimming) : _swimming;
+        private LastTruck.Networking.NetworkPlayerMovement _netMove;
 
         private CapsuleCollider _capsule;
         private bool _grounded;
@@ -223,7 +224,8 @@ namespace LastTruck
 
         private void Awake()
         {
-            _networkControlled = GetComponent<LastTruck.Networking.NetworkPlayerMovement>() != null;
+            _netMove = GetComponent<LastTruck.Networking.NetworkPlayerMovement>();
+            _networkControlled = _netMove != null;
         }
 
         /// <summary>
