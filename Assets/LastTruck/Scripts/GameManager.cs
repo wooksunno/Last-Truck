@@ -242,18 +242,6 @@ public class GameManager : MonoBehaviour
         }
     }
 
-    /// <summary>
-    /// 테스트용(채팅 명령 /night): 바로 밤으로 넘긴다. night > 0이면 그 회차의 밤으로 (웨이브 구성/쿼터가 그 밤 기준).
-    /// 이미 밤이면 지금 밤을 끝내고 새 밤을 시작한다. 호스트(또는 싱글)에서만.
-    /// </summary>
-    public void DebugStartNight(int night)
-    {
-        if (IsNetworkMirror || _waitingForNetworkStart) return;
-        if (CurrentPhase == GamePhase.Night) OnNightEnded?.Invoke();
-        if (night > 0) CurrentCycle = night;
-        StartNight();
-    }
-
     /// <summary>생존 조건을 달성(또는 실패)해서 밤을 끝낸다 (호스트/싱글플레이만).</summary>
     public void ForceEndNight()
     {
@@ -277,6 +265,18 @@ public class GameManager : MonoBehaviour
             if (quotaMultiplierByPlayerCount == null || quotaMultiplierByPlayerCount.Length == 0 || PlayerCount <= 1) return 1f;
             return quotaMultiplierByPlayerCount[Mathf.Clamp(PlayerCount - 1, 0, quotaMultiplierByPlayerCount.Length - 1)];
         }
+    }
+
+    /// <summary>
+    /// 테스트용(채팅 명령 /night): 바로 밤으로 넘긴다. night > 0이면 그 회차의 밤으로 (웨이브 구성/쿼터가 그 밤 기준).
+    /// 이미 밤이면 지금 밤을 끝내고 새 밤을 시작한다. 호스트(또는 싱글)에서만.
+    /// </summary>
+    public void DebugStartNight(int night)
+    {
+        if (IsNetworkMirror || _waitingForNetworkStart) return;
+        if (CurrentPhase == GamePhase.Night) OnNightEnded?.Invoke();
+        if (night > 0) CurrentCycle = night;
+        StartNight();
     }
 
     private void EndNight()

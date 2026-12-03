@@ -974564,7 +974564,7 @@ MonoBehaviour:
         Gain: -1
         LegacyInput: 
         LegacyGain: 1
-        CancelDeltaTime: 0
+        CancelDeltaTime: 1
       InputValue: 0
       Driver:
         AccelTime: 0
@@ -1167471,6 +1167471,10 @@ PrefabInstance:
     - target: {fileID: 3039562301929832434, guid: f0c857577b983884caf1d066d2e36b16, type: 3}
       propertyPath: turnSensitivility
       value: 10
+      objectReference: {fileID: 0}
+    - target: {fileID: 3421343053134575936, guid: f0c857577b983884caf1d066d2e36b16, type: 3}
+      propertyPath: m_Enabled
+      value: 1
       objectReference: {fileID: 0}
     - target: {fileID: 3456958735036498817, guid: f0c857577b983884caf1d066d2e36b16, type: 3}
       propertyPath: m_WheelDampingRate

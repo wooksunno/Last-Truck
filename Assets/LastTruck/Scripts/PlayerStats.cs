@@ -146,7 +146,8 @@ namespace LastTruck
         private void Hit_Ani(Vector3 attackerPosition = default, bool hasAttacker = false, float damage = 0f)
         {
             if (anim == null) anim = GetComponentInChildren<Animator>();
-            if (anim != null)
+            // 이미 쓰러졌으면 피격 모션으로 죽는 모션(Death_A)을 끊지 않는다.
+            if (anim != null && !IsAnimDead())
             {
                 // 묵직하게 맞으면(20 이상) 크게 휘청, 아니면 움찔 (MixamoAnimatorSetup: HitLarge / HitSmall)
                 bool big = damage >= 20f && HasAnimParam("doHitBig");
@@ -182,17 +183,34 @@ namespace LastTruck
             Debug.Log("[PlayerStats] 기절했습니다 (싱글플레이: 살려줄 동료가 없어 게임 오버).");
         }
 
+        private static readonly int IsDeadHash = Animator.StringToHash("isDead");
+
+        // isDead 파라미터가 없는 Animator(구버전 컨트롤러)에서도 경고 없이 동작하도록 확인한다.
+        private bool HasIsDeadParam()
+        {
+            if (anim == null) return false;
+            foreach (AnimatorControllerParameter p in anim.parameters)
+                if (p.nameHash == IsDeadHash) return true;
+            return false;
+        }
+
+        private bool IsAnimDead() => HasIsDeadParam() && anim.GetBool(IsDeadHash);
+
         private void Die()
         {
             if (anim == null) anim = GetComponentInChildren<Animator>();
             if (anim == null) return;
 
-            // 걷기/달리기 상태를 풀고, 쓰러지는 모션(Dying)을 바로 재생한다.
+            // 이미 죽었으면 다시 재생하지 않는다 (isDead가 켜져 있으면 피격/공격 AnyState 전이도 막혀 쓰러진 포즈가 유지된다).
+            if (IsAnimDead()) return;
+
+            // 걷기/달리기 상태를 풀고, 쓰러지는 모션(Dying = Death_A, 1회 재생 후 마지막 포즈 유지)을 바로 재생한다.
             // (doDie 트리거만으로는 상태가 안 바뀌어 서 있는 채로 멈추는 경우가 있어서, 상태를 직접 지정한다)
             foreach (string flag in new[] { "isWalk", "isRun", "isSprint", "isJumping", "isFalling", "AtkShooting" })
                 if (HasAnimParam(flag)) anim.SetBool(flag, false);
             anim.ResetTrigger("doHit");
             if (HasAnimParam("doHitBig")) anim.ResetTrigger("doHitBig");
+            if (HasIsDeadParam()) anim.SetBool(IsDeadHash, true);
 
             int dying = Animator.StringToHash("Dying");
             if (anim.HasState(0, dying))
@@ -238,6 +256,7 @@ namespace LastTruck
             if (anim != null)
             {
                 anim.Rebind();
+                if (HasIsDeadParam()) anim.SetBool(IsDeadHash, false);
                 anim.Update(0f);
             }
         }
