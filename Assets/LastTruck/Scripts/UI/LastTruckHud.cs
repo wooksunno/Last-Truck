@@ -38,6 +38,12 @@ namespace LastTruck
         /// <summary>무전 자막이 떠 있는가 (튜토리얼이 무전과 겹치지 않게 기다린다).</summary>
         public static bool RadioBusy => IsReady && _instance._mission != null && _instance._mission.RadioBusy;
 
+        /// <summary>관제소 무전/일지 대사를 띄운다 ("[무전] 내용"). HUD가 없으면 아무것도 안 한다.</summary>
+        public static void ShowRadio(string beat)
+        {
+            if (IsReady && _instance._mission != null) _instance._mission.ShowBeat(beat);
+        }
+
         /// <summary>오른쪽 키 안내에서 이 키(키캡 글자: "WASD", "E", "Tab" …)의 줄. 튜토리얼이 강조할 곳을 찾을 때 쓴다.</summary>
         public static VisualElement KeyHintRow(string key)
         {

@@ -34,6 +34,13 @@ namespace LastTruck.Audio
 
         private enum Mood { None, Lobby, Day, Night, Silent }
 
+        /// <summary>
+        /// 배경음을 잠깐 줄이는 배율 (1 = 그대로). 해질녘 연출(NightfallDirector)이 낮 음악을 서서히 줄여 긴장감을 만든다.
+        /// 값이 바뀌면 초당 0.5씩 부드럽게 따라간다.
+        /// </summary>
+        public static float Duck = 1f;
+        private float _duckShown = 1f;
+
         private static BgmDirector _instance;
         private static float _volume = -1f;
 
@@ -121,7 +128,8 @@ namespace LastTruck.Audio
             _fadeIn = Mathf.MoveTowards(_fadeIn, 1f, dt / _fadeDur);
             _fadeOut = Mathf.MoveTowards(_fadeOut, 1f, dt / _fadeDur);
 
-            float vol = Volume;
+            _duckShown = Mathf.MoveTowards(_duckShown, Mathf.Clamp01(Duck), dt * 0.5f);
+            float vol = Volume * _duckShown;
             _a.volume = vol * _aGain * Smooth(_fadeIn);
             _b.volume = vol * _bGain * (1f - Smooth(_fadeOut));
             if (_fadeOut >= 1f && _b.isPlaying) _b.Stop();
