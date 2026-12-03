@@ -81,7 +81,7 @@ namespace LastTruck.Networking
         public NetworkRunner Runner => _runner;
         public IReadOnlyList<SessionInfo> Sessions => _sessions;
         public bool IsHost => _runner != null && _runner.IsRunning && _runner.IsServer;
-        public string RoomTitle => _roomTitle;
+        // RoomTitle은 GameLauncher.Menu.cs (참가자는 방장이 바꾼 이름을 따라간다)
         public bool RoomIsPrivate => _roomIsPrivate;
         /// <summary>호스트에게만 값이 있다 (대기실에서 방장에게 비밀번호를 보여주기 위함).</summary>
         public string HostPassword => IsHost ? _hostPassword : null;
@@ -144,9 +144,14 @@ namespace LastTruck.Networking
 
         private void Start()
         {
-            Screen.SetResolution(800, 800, FullScreenMode.Windowed);
+            // 한 PC에서 창 두 개로 멀티플레이를 시험할 때만 작은 창으로 (실행 인자 -testwindow).
+            // 평소에는 프로젝트 설정대로 모니터 해상도 전체 화면.
+            if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-testwindow") >= 0)
+                Screen.SetResolution(800, 800, FullScreenMode.Windowed);
             if (_isDuplicate) return;
-            EnterLobby();
+            GameSettings.ApplyAll();   // 저장된 화면/소리 설정 (없으면 예전처럼 800x800 창 모드)
+            // 새 메뉴(LobbyToolkitView)는 타이틀 화면에서 조용히 접속하므로 여기서 접속하지 않는다.
+            if (!MenuControlsLobbyConnect) EnterLobby();
         }
 
         private void OnDestroy()
@@ -190,8 +195,10 @@ namespace LastTruck.Networking
             await ShutdownRunnerAsync();
             if (op != _operationId) return;
 
+            bool quiet = _quietLobbyConnect;
+            _quietLobbyConnect = false;
             SetState(LauncherState.ConnectingLobby);
-            SystemUI.ShowLoading("서버에 접속하는 중...");
+            if (!quiet) SystemUI.ShowLoading("서버에 접속하는 중...");
 
             _sessions = new List<SessionInfo>();
             SessionListUpdated?.Invoke(_sessions);
@@ -205,7 +212,8 @@ namespace LastTruck.Networking
                 await ShutdownRunnerAsync();
                 SetState(LauncherState.Offline);
                 SystemUI.HideLoading();
-                SystemUI.Alert("서버 접속 실패", result.Message, EnterLobby, "다시 시도");
+                // 타이틀 화면에서 조용히 접속하다 실패했으면 알리지 않는다 (플레이를 누르면 다시 시도한다).
+                if (!quiet) SystemUI.Alert("서버 접속 실패", result.Message, EnterLobby, "다시 시도");
                 return;
             }
 
@@ -228,6 +236,8 @@ namespace LastTruck.Networking
             _roomIsPrivate = isPrivate;
             _cachedHostNickname = PlayerProfile.Nickname;
             _hostPassword = isPrivate ? password : null;
+            string roomCode = GenerateRoomCode();
+            _roomCode = roomCode;
 
             SetState(LauncherState.CreatingSession);
             SystemUI.ShowLoading("방을 만드는 중...", CancelCurrentOperation);
@@ -247,6 +257,8 @@ namespace LastTruck.Networking
                     [LobbyRules.PropHasPassword] = isPrivate ? 1 : 0,
                     [LobbyRules.PropVersion] = SessionTicket.GameVersion,
                     [LobbyRules.PropInGame] = 0,
+                    [LobbyRules.PropSeed] = 0,   // 처음부터 만들어 둬야 게임 시작 때 시드로 바꿀 수 있다 (없는 키는 갱신이 거부된다)
+                    [LobbyRules.PropCode] = roomCode,   // 코드로 참가 (로비에서 보이려면 방을 만들 때 넣어야 한다)
                 },
                 ConnectionToken = SessionTicket.Build(password),
                 SceneManager = _runner.GetComponent<NetworkSceneManagerDefault>(),
@@ -303,6 +315,7 @@ namespace LastTruck.Networking
             _cachedHostNickname = string.Empty;
             _roomIsPrivate = isPrivate;
             _hostPassword = null;
+            _roomCode = null;
 
             SetState(LauncherState.JoiningSession);
             SystemUI.ShowLoading("방에 들어가는 중...", CancelCurrentOperation);
@@ -412,7 +425,11 @@ namespace LastTruck.Networking
             // (엔트리: 씬 로드보다 먼저 복제됨 / 프로퍼티: 재접속·방장 변경 뒤에도 남는다).
             int seed = NetworkMapSeed.CreateSeed();
             LobbyPlayerEntry hostEntry = LobbyPlayerEntry.Local;
-            if (hostEntry != null) hostEntry.MapSeed = seed;
+            if (hostEntry != null)
+            {
+                hostEntry.MapSeed = seed;
+                hostEntry.GameStarting = true;   // 참가자들에게 "시작했다"를 먼저 알린다 (로딩 화면)
+            }
             try
             {
                 _runner.SessionInfo.UpdateCustomProperties(new Dictionary<string, SessionProperty>
@@ -428,7 +445,33 @@ namespace LastTruck.Networking
 
             SetState(LauncherState.StartingGame);
             SystemUI.ShowLoading("게임을 불러오는 중...");
-            _runner.LoadScene(SceneRef.FromIndex(gameIndex), LoadSceneMode.Single);
+            // 씬을 불러오기 시작하면 방장 PC가 한동안 바빠서 네트워크 전송이 늦어진다.
+            // 그 전에 "게임 시작" 값(GameStarting)이 참가자에게 확실히 전달되도록 잠깐 기다렸다가 불러온다.
+            StartCoroutine(LoadGameSceneAfterAnnounce(_runner, gameIndex));
+        }
+
+        /// <summary>시작 알림이 나간 뒤 게임 씬을 불러온다 (방장).</summary>
+        private System.Collections.IEnumerator LoadGameSceneAfterAnnounce(NetworkRunner runner, int gameIndex)
+        {
+            yield return new WaitForSecondsRealtime(StartAnnounceDelaySeconds);
+            if (runner != _runner || !IsRunnerAlive() || _state != LauncherState.StartingGame) yield break;
+            runner.LoadScene(SceneRef.FromIndex(gameIndex), LoadSceneMode.Single);
+        }
+
+        /// <summary>게임 시작 알림이 참가자에게 닿을 시간 (틱 여러 번).</summary>
+        private const float StartAnnounceDelaySeconds = 0.4f;
+
+        /// <summary>
+        /// 참가자: 방장이 [게임 시작]을 눌렀다 (LobbyPlayerEntry.GameStarting).
+        /// 방장 PC가 씬을 다 불러온 뒤에야 씬 변경이 도착하므로, 그 전부터 로딩 화면을 띄워 "멈춘 것 같은" 느낌을 없앤다.
+        /// 실제 씬 로딩이 시작되면 OnSceneLoadStart가 이어받는다 (시간 초과 감시 포함).
+        /// </summary>
+        public void OnHostAnnouncedGameStart()
+        {
+            if (IsHost || _state != LauncherState.InRoom) return;
+            LogSession("방장이 게임 시작");
+            SetState(LauncherState.StartingGame);
+            SystemUI.ShowLoading("방장이 게임을 시작했어요.\n게임을 불러오는 중...");
         }
 
         #endregion
@@ -461,12 +504,32 @@ namespace LastTruck.Networking
         /// <summary>인게임 ESC 메뉴: 게임에서 나가 방 목록으로 (확인 팝업 후).</summary>
         public void RequestLeaveFromGame()
         {
-            if (_state != LauncherState.InGame) return;
+            if (!CanLeaveFromGame) return;
+            SystemUI.Confirm("게임 나가기", LeaveGameMessage, LeaveSession, null, "나가기", "계속하기", LeaveGamePopupTag);
+        }
 
-            string message = IsHost && RoomPlayerCount > 1
-                ? "방장이 나가면 잠시 게임이 멈춘 뒤\n다른 참가자가 방장이 되어 이어서 진행합니다.\n나가시겠습니까?"
-                : $"게임에서 나가 방 목록으로 돌아가시겠습니까?\n({ReconnectWindowSeconds / 60f:0}분 안에 다시 들어오면 이어서 할 수 있습니다)";
-            SystemUI.Confirm("게임 나가기", message, LeaveSession, null, "나가기", "계속하기", LeaveGamePopupTag);
+        /// <summary>게임 중이라 [게임 나가기]를 할 수 있는가.</summary>
+        public bool CanLeaveFromGame => _state == LauncherState.InGame;
+
+        /// <summary>혼자 하는 게임(방에 나 혼자)인가. 나가면 게임이 끝나 다시 들어올 수 없다.</summary>
+        public bool IsSoloGame => RoomPlayerCount <= 1;
+
+        /// <summary>나가기 확인 문구 (혼자 / 방장 / 참가자).</summary>
+        public string LeaveGameMessage
+        {
+            get
+            {
+                if (IsSoloGame) return "혼자 하는 게임이라 나가면 게임이 끝나요.\n다시 들어올 수 없어요. 나가시겠습니까?";
+                if (IsHost) return "방장이 나가면 잠시 게임이 멈춘 뒤\n다른 참가자가 방장이 되어 이어서 진행합니다.\n나가시겠습니까?";
+                return $"게임에서 나가 방 목록으로 돌아가시겠습니까?\n({ReconnectWindowSeconds / 60f:0}분 안에 다시 들어오면 이어서 할 수 있습니다)";
+            }
+        }
+
+        /// <summary>확인 없이 바로 게임에서 나간다 (ESC 설정 메뉴의 나가기 확인에서 부른다).</summary>
+        public void LeaveFromGame()
+        {
+            if (!CanLeaveFromGame) return;
+            LeaveSession();
         }
 
         private async void LeaveSession()
@@ -474,7 +537,8 @@ namespace LastTruck.Networking
             if (_state != LauncherState.InRoom && _state != LauncherState.InGame) return;
             // 게임 도중 (게임 오버 전에) 직접 나간 참가자는 3분 안에 다시 들어올 수 있다. 방장은 나가면 방장이 바뀐다.
             bool inGame = _state == LauncherState.InGame && !_gameOver && !NetworkGameState.IsGameOver;
-            MarkLeftGame(inGame);
+            // 혼자 하는 게임은 내가 나가면 방이 없어지므로 다시 들어올 수 없게 한다 (재접속 버튼을 띄우지 않음)
+            MarkLeftGame(inGame && !IsSoloGame);
             int op = BeginOperation();
             SetState(LauncherState.Leaving);
             SystemUI.ShowLoading("방에서 나가는 중...");
@@ -1108,10 +1172,15 @@ namespace LastTruck.Networking
             // UI가 열려 있거나 공격 후딜/맨손 공격 등으로 이동이 잠겨 있으면 이동 입력을 보내지 않는다.
             if (localMove != null && localMove.IsMovementBlocked) canMove = false;
             data.SpeedMultiplier = localMove != null ? localMove.SpeedMultiplier : 1f;
+            data.ArmorTier = (byte)Mathf.Clamp(CraftingSystem.PlayerArmor.LocalTier, 0, CraftingSystem.PlayerArmor.MaxTier);
 
             Camera cam = Camera.main;
-            float h = Input.GetAxisRaw("Horizontal");
-            float v = Input.GetAxisRaw("Vertical");
+            // 이동/버튼 키는 설정 창 [조작키]에서 바꾼 값을 따른다 (KeyBindings)
+            float h = KeyBindings.Horizontal;
+            float v = KeyBindings.Vertical;
+#if UNITY_EDITOR
+            if (PlayerMove.EditorTestMove != Vector2.zero) { h = PlayerMove.EditorTestMove.x; v = PlayerMove.EditorTestMove.y; }
+#endif
 
             if (cam != null)
             {
@@ -1146,18 +1215,18 @@ namespace LastTruck.Networking
                 if (seat == NetworkTruck.DriverSeat && NetworkGameState.AllowPlayerControl && !dialogOpen)
                 {
                     driving = true;
-                    data.TruckThrottle = Input.GetAxis("Vertical");
-                    data.TruckSteer = Input.GetAxisRaw("Horizontal"); // 부드럽게 꺾는 것은 TruckMove.Steer가 한다
+                    data.TruckThrottle = KeyBindings.VerticalSmooth;
+                    data.TruckSteer = KeyBindings.Horizontal; // 부드럽게 꺾는 것은 TruckMove.Steer가 한다
                 }
             }
 
             var buttons = new NetworkButtons();
-            buttons.Set(NetworkInputButton.TruckBrake, driving && Input.GetKey(KeyCode.Space));
+            buttons.Set(NetworkInputButton.TruckBrake, driving && KeyBindings.Held(GameAction.Jump));
             buttons.Set(NetworkInputButton.Walk, PlayerStamina.Sprinting);   // Walk 버튼 = 달리기 (Shift + 스태미나가 남아 있을 때)
-            buttons.Set(NetworkInputButton.Attack, Input.GetMouseButton(0));
-            buttons.Set(NetworkInputButton.Interact, Input.GetKey(KeyCode.E));
+            buttons.Set(NetworkInputButton.Attack, KeyBindings.Held(GameAction.Attack));
+            buttons.Set(NetworkInputButton.Interact, KeyBindings.Held(GameAction.Interact));
             // 점프: 걸어 다닐 때만 (트럭 탑승 중 Space는 브레이크)
-            buttons.Set(NetworkInputButton.Jump, seat < 0 && canMove && NetworkGameState.AllowPlayerControl && Input.GetKey(KeyCode.Space));
+            buttons.Set(NetworkInputButton.Jump, seat < 0 && canMove && NetworkGameState.AllowPlayerControl && KeyBindings.Held(GameAction.Jump));
             data.Buttons = buttons;
 
             input.Set(data);

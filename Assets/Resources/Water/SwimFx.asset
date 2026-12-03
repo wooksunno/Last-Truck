@@ -1,0 +1,18 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: cf56c11bd24deb84c8cd6aafa3293bff, type: 3}
+  m_Name: SwimFx
+  m_EditorClassIdentifier: Assembly-CSharp::LastTruck.SwimFx
+  splash: {fileID: 6882173585018572600, guid: 8adf62c5adf94734c9b295de304f22a9, type: 3}
+  rippleTrail: {fileID: 7747201256579168942, guid: 3805eb8127540b741ad3d8bc6eb5bac4, type: 3}
+  rippleIdle: {fileID: 4239829758028297017, guid: 16f7c67d6d5776347aeb12eef6994e97, type: 3}
+  splashScale: 0.45

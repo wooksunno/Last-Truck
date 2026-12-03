@@ -39,6 +39,9 @@ namespace Combat
         /// <summary>싱글플레이: 체력이 0이 된 순간. 구독자가 있으면 Destroy 대신 구독자가 처리한다 (사망 애니메이션 후 제거).</summary>
         public event System.Action Died;
 
+        /// <summary>싱글플레이: 기절(복서 능력 등)이 걸린 순간 (지속 시간). MonsterAI가 이동/공격을 멈춘다.</summary>
+        public event System.Action<float> Stunned;
+
         /// <summary>싱글플레이에서 이미 죽었는가 (사망 애니메이션 중).</summary>
         public bool IsDeadOffline => _dead;
 
@@ -127,6 +130,30 @@ namespace Combat
         //}
 
         /// <summary>
+        /// 지정한 시간(초) 동안 기절시킨다 (이동 + 공격 모두 멈춤). 복서 능력에서 쓴다.
+        /// 멀티플레이: 몬스터 AI는 호스트에서 돌기 때문에 호스트에게 요청한다 (NetworkMonster.RequestStun).
+        /// </summary>
+        public void ApplyStun(float duration)
+        {
+            if (duration <= 0f)
+                return;
+
+            // 기절한 동안 몬스터 외곽선이 붉게 깜빡인다 (기절을 건 사람 화면)
+            if (!_dead) StunRimVisual.Show(this, duration);
+
+            if (IsNetworked)
+            {
+                var networkMonster = GetComponent<LastTruck.Networking.NetworkMonster>();
+                if (networkMonster != null) networkMonster.RequestStun(duration);
+                return;
+            }
+
+            if (_dead) return;
+            Root(duration);   // MonsterAI가 없는 대상도 최소한 움직이지는 못하게
+            Stunned?.Invoke(duration);
+        }
+
+        /// <summary>
         /// 경찰 표식을 부여
         /// </summary>
         public void ApplyPoliceMark(float duration)
@@ -143,7 +170,8 @@ namespace Combat
         {
             // 캐릭터 고유 능력(군인 추가 피해, 경찰 표식)은 "때린 사람" 기준이다.
             // 멀티플레이에서는 내 캐릭터의 능력을 쓴다 (아무 플레이어나 찾으면 다른 사람 능력이 적용될 수 있음).
-            TakeDamage(amount, hitPoint, LastTruck.Networking.LocalPlayerLookup.AbilityController);
+            // 장비 강화(무기 강화 키트)도 플레이어가 직접 준 피해에만 붙는다.
+            TakeDamage(CraftingSystem.PlayerGear.ScaleDamage(amount), hitPoint, LastTruck.Networking.LocalPlayerLookup.AbilityController);
         }
 
         /// <summary>
@@ -162,6 +190,8 @@ namespace Combat
             {
                 // 1. 기본 데미지(군인 등)
                 finalDamage = abilityController.GetCalculatedDamage(amount, out bool isEnhanced);
+                if (isEnhanced)
+                    LastTruck.AbilityFeedback.Popup(hitPoint, "강화 공격!", LastTruck.AbilityFeedback.ArmyColor);
 
                 bool wasMarked = IsMarked;
 
@@ -173,14 +203,11 @@ namespace Combat
                 {
                     ApplyPoliceMark(markDuration);
 
+                    // 발동 기록(콘솔/디버그 창)은 CharacterAbilityController가 남긴다.
+                    // 화면에는 글자 대신 몬스터 몸에 노란 림라이트 + 발밑 링으로 표시 (PoliceMarkVisual).
+                    PoliceMarkVisual.Show(this, _markUntilTime);
                     if (wasMarked)
-                    {
-                        Debug.Log($"[경찰] 최종 데미지: {finalDamage} (추가 피해 적용됨)");
-                    }
-                    else
-                    {
-                        Debug.Log($"[경찰] 적에게 표식을 남겼습니다. (지속시간: {markDuration}초)");
-                    }
+                        PoliceMarkVisual.Flash(this);   // 표식 추가 피해가 들어간 순간 번쩍
                 }
             }
 
@@ -199,7 +226,10 @@ namespace Combat
 
             if (_currentHealth <= 0)
             {
+                PoliceMarkVisual.Hide(this);
+                StunRimVisual.Hide(this);
                 CraftingSystem.MonsterLoot.Drop(gameObject, maxHealth);
+                PlayKillFeel();
                 // 사망 연출을 맡은 스크립트(MonsterAI 등)가 있으면 그쪽이 애니메이션 후 없앤다.
                 if (Died != null)
                 {
@@ -219,18 +249,35 @@ namespace Combat
 
         private void PlayHitEffect(Vector3 hitPoint, int amount)
         {
-            SpawnDamagePopup(hitPoint, amount);
+            // 데미지 숫자는 띄우지 않는다 (빨간 깜빡임 + 피격 동작 + 밀려남으로 맞은 걸 보여 준다)
+            // 몸이 납작해졌다 튕기는 연출은 애니메이션이 없는 것(자원/구조물)에만 (캐릭터는 피격 동작이 있어 어색해진다)
+            if (GetComponentInChildren<Animator>() == null)
+                HitFeel.Punch(gameObject, Mathf.Clamp01(amount / 40f));
+            // 타격음: 플레이어가 맞으면 묵직하게, 몬스터는 세게 맞을수록 묵직한 소리
+            bool isPlayer = GetComponent<LastTruck.Networking.NetworkPlayer>() != null;
+            LastTruck.Audio.Sfx.PlayAt(isPlayer || amount >= 30 ? "hit_heavy" : "hit_flesh", hitPoint,
+                                       Mathf.Clamp(0.7f + amount / 60f, 0.7f, 1f), isPlayer ? 0.9f : 1f, 0.03f);
 
             if (_flashRoutine != null)
+            {
                 StopCoroutine(_flashRoutine);
+                RestoreColors();   // 이전 깜빡임이 빨간 채로 남지 않게
+            }
             if (isActiveAndEnabled)
                 _flashRoutine = StartCoroutine(FlashRed());
         }
 
-        private IEnumerator FlashRed()
+        private void RestoreColors()
         {
             for (int i = 0; i < _renderers.Length; i++)
-                SetColor(_renderers[i], Color.red);
+                if (_renderers[i] != null) SetColor(_renderers[i], _originalColors[i]);
+        }
+
+        private IEnumerator FlashRed()
+        {
+            // 맞는 순간 빨갛게 → 원래 색
+            for (int i = 0; i < _renderers.Length; i++)
+                if (_renderers[i] != null) SetColor(_renderers[i], Color.red);
 
             yield return new WaitForSeconds(hitFlashDuration);
 
@@ -288,7 +335,22 @@ namespace Combat
         void LastTruck.Networking.INetworkHealthListener.OnNetworkDeath()
         {
             // 호스트가 곧 오브젝트를 없앤다 (NetworkHealth). 몬스터면 내 화면에 전리품(고기/가죽)을 떨어뜨린다.
+            PoliceMarkVisual.Hide(this);
+            StunRimVisual.Hide(this);
             CraftingSystem.MonsterLoot.Drop(gameObject, maxHealth);
+            PlayKillFeel();
+        }
+
+        /// <summary>쓰러질 때: 덩어리가 터지고, 내 캐릭터가 가까우면 화면이 한 번 크게 흔들린다.</summary>
+        private void PlayKillFeel()
+        {
+            if (GetComponent<LastTruck.Networking.NetworkPlayer>() != null) return;   // 플레이어 기절에는 쓰지 않는다
+            float size = Mathf.Max(transform.lossyScale.x, transform.lossyScale.y);
+            HitFeel.KillBurst(transform.position, size);
+            LastTruck.Audio.Sfx.PlayAt("kill", transform.position, 1f, size > 1.5f ? 0.75f : 1f, 0.05f);   // 큰 놈은 더 낮고 무겁게
+            Camera cam = Camera.main;
+            if (cam != null && (cam.transform.position - transform.position).sqrMagnitude < 30f * 30f)
+                CameraShake.Shake(size > 1.5f ? 0.45f : 0.18f);
         }
 
         #endregion

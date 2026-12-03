@@ -96,6 +96,25 @@ namespace CraftingSystem
             }
             m.emptyText = _storageCategory >= 0 ? "이 분류의 아이템이 없어요" : "보관함이 비어 있어요. 인벤토리 칸을 누르면 여기에 넣어요";
 
+            // 재료 모두 넣기: 내 가방 + 배낭의 원재료/가공 재료를 한 번에 트럭으로 (도구/무기/음식은 그대로)
+            PlayerInventory me = _activePlayer != null ? _activePlayer : playerInventory;
+            if (me != null)
+            {
+                int materials = CountMaterials(me.Inventory) + (me.HasBackpack && me.Pouch != null ? CountMaterials(me.Pouch.Inventory) : 0);
+                m.actionInfo = me.HasBackpack && me.Pouch != null
+                    ? "배낭 " + me.Pouch.UsedSlots + "/" + me.Pouch.MaxSlots + "칸  ·  B로 배낭 열기"
+                    : "제작/가공은 트럭 보관함 + 내 가방의 재료를 같이 써요";
+                m.actionLabel = materials > 0 ? "재료 모두 넣기 (" + materials + ")" : "넣을 재료 없음";
+                m.actionEnabled = materials > 0;
+                m.actionHint = "가방" + (me.HasBackpack ? "과 배낭" : "") + "에 든 원재료/가공 재료를 전부 트럭 보관함에 넣어요 (도구·무기·음식은 그대로)";
+                m.onAction = () =>
+                {
+                    int moved = DepositAllMaterials(truckInv, me);
+                    LastTruck.HudToast.Show(moved > 0 ? "재료 " + moved + "개를 트럭에 넣었어요" : "넣을 재료가 없어요");
+                    ShowPopup("트럭 거점", BuildTruckContent);
+                };
+            }
+
             // 꺼낼 개수 고르기
             if (_withdrawItem != null)
             {
@@ -117,6 +136,39 @@ namespace CraftingSystem
                         ShowPopup("트럭 거점", BuildTruckContent);
                     };
                     m.onWithdrawCancel = () => { _withdrawItem = null; ShowPopup("트럭 거점", BuildTruckContent); };
+
+                    // 과학자: 고른 광물을 다른 광물로 변환하는 버튼 (낮에만 실제로 변환된다)
+                    CharacterAbilityController ability = LastTruck.Networking.LocalPlayerLookup.AbilityController;
+                    if (ability != null && ability.TryGetMineralConversion(item, true, out string resultId, out int inCount, out int outCount))
+                    {
+                        ItemData result = string.IsNullOrEmpty(resultId) ? null : catalog.GetItem(resultId);
+                        string resultName = result != null ? result.itemName : resultId;
+                        m.convertLabel = $"{resultName} 변환 ({inCount}→{outCount})";
+
+                        // 재료가 모자라거나 밤이면 버튼을 회색(비활성)으로 보여준다
+                        bool enough = have >= inCount;
+                        bool night = global::GameManager.IsNight;
+                        m.convertEnabled = enough && !night;
+                        m.convertDisabledReason = !enough
+                            ? $"재료 부족: {item.itemName} {inCount}개 필요 (보유 {have}개)"
+                            : (night ? "광물 변환은 낮에만 할 수 있습니다." : null);
+
+                        m.onConvert = () =>
+                        {
+                            if (global::GameManager.IsNight)
+                            {
+                                LastTruck.HudToast.Show("광물 변환은 낮에만 할 수 있습니다.");
+                                return;
+                            }
+                            if (truckInv.GetItemCount(item) < inCount)
+                            {
+                                LastTruck.HudToast.Show($"{item.itemName}이(가) 부족합니다. ({inCount}개 필요)");
+                                return;
+                            }
+                            LastTruck.Networking.TruckInventorySync.ConvertMineral(truckInv, item, ability);
+                            ShowPopup("트럭 거점", BuildTruckContent);
+                        };
+                    }
                 }
             }
             return m;
@@ -127,7 +179,7 @@ namespace CraftingSystem
         {
             var tabs = new List<LastTruck.TruckStorageView.Tab>();
             bool anyFacility = TruckFacilities.AnyBuilt(truckInv);
-            for (int i = 0; i < TruckTabLabels.Length; i++)
+            foreach (int i in TruckTabOrder)
             {
                 int idx = i;
                 tabs.Add(new LastTruck.TruckStorageView.Tab
@@ -149,8 +201,25 @@ namespace CraftingSystem
             {
                 _storageViewTried = true;
                 _storageView = LastTruck.TruckStorageView.Create();
+                if (_storageView != null)
+                    _storageView.OnMissingItem = OpenCodexForMissingItem;
             }
             return _storageView != null;
+        }
+
+        /// <summary>모자란 재료를 눌렀을 때: 그 아이템을 만드는 방법이 나온 제작 도감으로 이동한다. (제작 화면에서 왔으면 "← 제작으로"로 돌아간다.)</summary>
+        private void OpenCodexForMissingItem(ItemData item)
+        {
+            if (item == null) return;
+            bool fromCraft = _craftingPanelOpen;
+            _craftingPanelOpen = false;
+            _truckProcessingPanelOpen = false; _truckUpgradeOpen = false; _truckAchievementsOpen = false;
+            _truckCodexOpen = true;
+            _codexFromCraft = fromCraft;
+            _codexSelectedItem = item;
+            _codexRecipeIndex = 0;
+            _codexCategory = TruckCodexView.CategoryOf(item);
+            ShowPopup("트럭 거점", BuildTruckContent);
         }
 
         /// <summary>제작 탭을 UI Toolkit으로 그렸으면 true (uGUI 내용은 그리지 않는다).</summary>
@@ -195,6 +264,7 @@ namespace CraftingSystem
                 m.cards.Add(new LastTruck.TruckStorageView.CraftCard
                 {
                     item = r.output.item, canCraft = canCraft(r), installed = installed(r), selected = r == _selectedRecipe,
+                    discounted = ability != null && ability.HasCraftingDiscount(r),   // 대장장이/요리사 할인 표시
                     onClick = () => { _selectedRecipe = captured; ShowPopup("제작", BuildTruckContent); },
                 });
             }
@@ -204,20 +274,28 @@ namespace CraftingSystem
             if (sel != null && sel.output != null && sel.output.item != null)
             {
                 ItemData item = sel.output.item;
-                bool isWeapon = item.itemType == ItemType.Weapon || item.isWeapon;
                 m.item = item;
                 m.subtitle = TruckCodexView.CategoryNames[TruckCodexView.CategoryOf(item)] + "  ·  결과 ×" + Mathf.Max(1, sel.output.count);
+                string use = ItemUseHints.For(item);   // 만들기 전에 쓰는 법을 미리 (갑옷 = 가방에 있으면 자동 착용 등)
+                if (!string.IsNullOrEmpty(use) && TruckCodexView.CategoryOf(item) >= 2) m.subtitle += "\n" + use;
                 foreach (RecipeIngredient ing in sel.inputs)
                 {
                     if (ing == null || ing.item == null || ing.count <= 0) continue;
-                    int need = ability != null ? ability.GetCalculatedCraftingCost(ing.count, isWeapon) : ing.count;
+                    int need = ability != null ? ability.GetCalculatedCraftingCost(ing.count, item) : ing.count;
                     m.ingredients.Add(new LastTruck.TruckStorageView.CraftIngredient
                     {
                         item = ing.item, have = inv.GetMaterialCount(ing.item), need = need, originalNeed = ing.count,
                     });
                 }
+
+                // 고유 능력으로 재료가 줄었으면 상세 위에 능력 배지를 띄운다
+                int saved = 0;
+                foreach (var ci in m.ingredients) saved += Mathf.Max(0, ci.originalNeed - ci.need);
+                if (saved > 0 && ability != null && ability.CurrentAbility != null)
+                    m.discountBadge = ability.CurrentAbility.AbilityTitle;   // 배지에는 능력 이름만 (줄어든 개수는 재료 줄에 표시)
+
                 m.canCraft = canCraft(sel);
-                m.craftLabel = m.canCraft ? "제작하기" : (installed(sel) ? "설치 완료" : "재료가 부족해요");
+                m.craftLabel = m.canCraft ? (saved > 0 ? "할인 제작하기" : "제작하기") : (installed(sel) ? "설치 완료" : "재료가 부족해요");
                 m.onCraft = () =>
                 {
                     LastTruck.Networking.TruckInventorySync.Craft(craft, sel);
@@ -248,10 +326,28 @@ namespace CraftingSystem
 
             var m = new LastTruck.TruckStorageView.Model
             {
-                title = "가죽 파우치", onClose = ClosePopup, mode = "pouch", compact = true,
-                hint = "칸을 누르면 인벤토리로 꺼내요. 인벤토리 칸을 누르면 파우치에 넣어요.",
-                emptyText = "파우치가 비어 있어요. 인벤토리 칸을 누르면 여기에 넣어요",
+                title = "가죽 파우치 배낭", onClose = ClosePopup, mode = "pouch", compact = true,
+                hint = "칸을 누르면 인벤토리로 꺼내요. 인벤토리 칸을 누르면 배낭에 넣어요. 채집한 재료는 배낭에 먼저 들어가요.",
+                emptyText = "배낭이 비어 있어요. 채집하거나 인벤토리 칸을 누르면 여기에 들어와요",
             };
+
+            // 가죽 덧대기: 경화 가공 가죽으로 배낭을 2칸씩 늘린다
+            m.actionInfo = "배낭 " + pouch.UsedSlots + "/" + pouch.MaxSlots + "칸" + (pouch.Maxed ? "  (최대)" : "");
+            if (!pouch.Maxed)
+            {
+                ItemData leather = ItemCatalog.GetOrCreate().GetItem(ItemIds.TannedLeather);
+                int haveLeather = leather != null ? player.GetItemCount(leather) + pouch.GetItemCount(leather) : 0;
+                int need = pouch.NextLeatherCost;
+                m.actionLabel = "가죽 덧대기 (" + pouch.MaxSlots + "→" + (pouch.MaxSlots + PouchInventory.SlotsPerUpgrade) + "칸, 가죽 " + haveLeather + "/" + need + ")";
+                m.actionEnabled = haveLeather >= need;
+                m.actionHint = "경화 가공 가죽 " + need + "개로 배낭을 " + PouchInventory.SlotsPerUpgrade + "칸 늘려요 (최대 " + PouchInventory.MaxSlotsLimit + "칸). 가죽은 무두질 건조대에서 만들어요.";
+                m.onAction = () =>
+                {
+                    pouch.TryUpgrade(player, out string msg);
+                    LastTruck.HudToast.Show(msg);
+                    ShowPopup("가죽 파우치", BuildPouchContent);
+                };
+            }
             foreach (InventorySlot slot in pouch.Slots)
             {
                 if (slot == null || slot.IsEmpty || slot.item == null) continue;
@@ -299,6 +395,39 @@ namespace CraftingSystem
             _storageView.Show(m);
             _storageToolkitActive = true;
             return true;
+        }
+
+        private static bool IsMaterial(ItemData item)
+        {
+            return item != null && !item.HasDurability && (item.itemType == ItemType.Raw || item.itemType == ItemType.Intermediate)
+                   && !TruckFacilities.IsFacilityItem(item) && item.itemID != ItemIds.LeatherPouchBackpack;
+        }
+
+        private static int CountMaterials(ItemStackInventory inv)
+        {
+            int n = 0;
+            if (inv == null) return 0;
+            foreach (InventorySlot s in inv.Slots)
+                if (s != null && !s.IsEmpty && IsMaterial(s.item)) n += s.count;
+            return n;
+        }
+
+        /// <summary>내 가방 + 배낭의 재료를 전부 트럭에 넣는다. 넣은 개수.</summary>
+        private static int DepositAllMaterials(TruckInventory truck, PlayerInventory player)
+        {
+            if (truck == null || player == null) return 0;
+            int moved = 0;
+            var sources = new List<ItemStackInventory> { player.Inventory };
+            if (player.HasBackpack && player.Pouch != null) sources.Add(player.Pouch.Inventory);
+            foreach (ItemStackInventory src in sources)
+            {
+                var items = new List<ItemData>();
+                foreach (InventorySlot s in src.Slots)
+                    if (s != null && !s.IsEmpty && IsMaterial(s.item) && !items.Contains(s.item)) items.Add(s.item);
+                foreach (ItemData it in items)
+                    moved += LastTruck.Networking.TruckInventorySync.DepositFrom(truck, src, it, src.GetItemCount(it));
+            }
+            return moved;
         }
 
         private void OnStorageSlotClicked(TruckInventory truckInv, InventorySlot slot)

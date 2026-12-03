@@ -24,6 +24,12 @@ namespace Combat
 
         public float Gravity => gravity;
 
+        /// <summary>터진 자리에 남는 것: 독가스 구름 / 불길(화염병) / 신호탄 불빛.</summary>
+        public enum AreaKind { Gas = 0, Fire = 1, Flare = 2 }
+        private AreaKind _area = AreaKind.Gas;
+
+        public void SetArea(AreaKind area) => _area = area;
+
         // 멀티플레이: 다른 사람이 던진 수류탄을 보여주기만 하는 복제본 (피해 없음, 가스 구름도 모양만).
         private bool _visualOnly;
 
@@ -73,11 +79,37 @@ namespace Combat
             transform.position += step;
         }
 
+        // 터지는 순간의 이펙트: 파편 수류탄 = 폭발, 화염병 = 불덩이, 독가스 = 뻥 터지는 초록 연기, 돌 = 돌가루
+        private void SpawnBlastFx(Vector3 point)
+        {
+            Vector3 p = point + Vector3.up * 0.1f;
+            if (_area == AreaKind.Flare) return;
+            if (_area == AreaKind.Fire)
+            {
+                CombatFx.Spawn("FX_Fire_Explosion_01", p, Quaternion.identity, Mathf.Max(0.6f, _blastRadius / 2.6f), 6f);
+            }
+            else if (_gasDuration > 0f)
+            {
+                GameObject puff = CombatFx.Spawn("FX_Grenade_Explosive_01", p, Quaternion.identity, 0.55f, 5f);
+                if (puff != null) CombatFx.Tint(puff, new Color(0.5f, 0.9f, 0.25f, 0.9f));
+            }
+            else if (_blastRadius > 1.5f)
+            {
+                CombatFx.Spawn("FX_Grenade_Explosive_01", p, Quaternion.identity, Mathf.Max(1f, _blastRadius / 1.6f), 6f);
+                Camera cam = Camera.main;
+                if (cam != null && (cam.transform.position - point).sqrMagnitude < 18f * 18f) CameraShake.Shake(0.18f);
+            }
+            else
+            {
+                CombatFx.Spawn("FX_Impact_Stone_01", p, Quaternion.identity, 0.7f, 3f);
+            }
+        }
+
         private void Explode(Vector3 point)
         {
             _exploded = true;
 
-            Collider[] hits = _visualOnly ? new Collider[0] : Physics.OverlapSphere(point, _blastRadius, _hitMask);
+            Collider[] hits = _visualOnly || _blastDamage <= 0 ? new Collider[0] : Physics.OverlapSphere(point, _blastRadius, _hitMask);
             var damaged = new HashSet<Damageable>();
             foreach (Collider col in hits)
             {
@@ -88,7 +120,19 @@ namespace Combat
                 damaged.Add(d);
             }
 
-            if (_gasDuration > 0f && (_gasTickDamage > 0 || _visualOnly))
+            SpawnBlastFx(point);
+
+            if (_area == AreaKind.Flare)
+            {
+                FlareLight.Spawn(point, _gasDuration);
+            }
+            else if (_area == AreaKind.Fire && _gasDuration > 0f)
+            {
+                var fireGO = new GameObject("FireArea");
+                fireGO.transform.position = point;
+                fireGO.AddComponent<FireAreaEffect>().Setup(_blastRadius, _gasDuration, _gasTickInterval, _visualOnly ? 0 : _gasTickDamage, _hitMask);
+            }
+            else if (_gasDuration > 0f && (_gasTickDamage > 0 || _visualOnly))
             {
                 GameObject cloudGO = new GameObject("GasCloud");
                 cloudGO.transform.position = point;

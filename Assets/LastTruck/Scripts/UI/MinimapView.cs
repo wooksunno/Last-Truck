@@ -14,7 +14,7 @@ namespace LastTruck
         private const string PanelSettingsPath = "UI/LastTruckHudPanelSettings";
         private const string UssPath = "UI/LastTruckMinimap";
 
-        private VisualElement _frame, _map, _dots, _player, _truckArrow, _truckMarker;
+        private VisualElement _frame, _map, _dots, _player, _truckArrow, _truckMarker, _terrain;
         private readonly List<VisualElement> _dotPool = new List<VisualElement>();
         private readonly Dictionary<int, VisualElement> _markers = new Dictionary<int, VisualElement>();
         private float _radius;
@@ -64,6 +64,32 @@ namespace LastTruck
             _map.style.borderTopLeftRadius = _map.style.borderTopRightRadius = _map.style.borderBottomLeftRadius = _map.style.borderBottomRightRadius = radius;
             _frame.Add(_map);
 
+            // 지도 바탕 (WorldMapData). 내 위치에 맞춰 SetWorldView가 옮긴다.
+            // 미니맵은 안개(미탐색 어둡게) 없이 지도 전체를 밝게 보여 준다 — 가 본 곳 표시는 M 지도에서만.
+            _terrain = new VisualElement { pickingMode = PickingMode.Ignore };
+            _terrain.style.position = Position.Absolute;
+            var terrainMap = new VisualElement { pickingMode = PickingMode.Ignore };
+            FillParent(terrainMap);
+            Texture2D mapTex = WorldMapData.MapTexture;
+            if (mapTex != null) terrainMap.style.backgroundImage = new StyleBackground(mapTex);
+            terrainMap.style.unityBackgroundScaleMode = ScaleMode.StretchToFill;
+            _terrain.Add(terrainMap);
+            _map.Add(_terrain);
+
+            // 지도 그림(위에서 찍은 실제 땅 색)이 시작 지역처럼 짙은 흙빛이면 어둡게 보여서, 옅은 밝은 막을 한 겹 얹는다
+            var brighten = new VisualElement { pickingMode = PickingMode.Ignore };
+            FillParent(brighten);
+            brighten.style.backgroundColor = new Color(1f, 0.97f, 0.9f, 0.14f);
+            _map.Add(brighten);
+
+            // 가장자리만 살짝 어둡게 (지도가 둥근 테 안으로 자연스럽게 스며들게). 가운데는 그대로 밝다
+            var vignette = new VisualElement { pickingMode = PickingMode.Ignore };
+            FillParent(vignette);
+            vignette.style.borderTopLeftRadius = vignette.style.borderTopRightRadius = vignette.style.borderBottomLeftRadius = vignette.style.borderBottomRightRadius = radius;
+            vignette.style.borderLeftWidth = vignette.style.borderRightWidth = vignette.style.borderTopWidth = vignette.style.borderBottomWidth = 7f;
+            vignette.style.borderLeftColor = vignette.style.borderRightColor = vignette.style.borderTopColor = vignette.style.borderBottomColor = new Color(0f, 0f, 0f, 0.16f);
+            _map.Add(vignette);
+
             // 거리 고리 (반경 1/2)
             var ring = new VisualElement { pickingMode = PickingMode.Ignore };
             ring.AddToClassList("mm-range");
@@ -101,11 +127,60 @@ namespace LastTruck
             north.AddToClassList("mm-north");
             if (LastTruckHud.SharedFont.HasValue) north.style.unityFontDefinition = LastTruckHud.SharedFont.Value;
             _frame.Add(north);
+
+            BuildHint(root, skin, size + 28f);
+        }
+
+        // ------------------------------------------------------------------ 미니맵 아래 안내 (지도 열기 / 점 모양)
+
+        /// <summary>미니맵 바로 아래: [M] 지도 안내 + "속이 빈 점 = 아래(동굴 속)" 범례. 표시 설정은 지도(M) 안으로 옮겼다.</summary>
+        private void BuildHint(VisualElement root, LastTruckUiSkin skin, float frameSize)
+        {
+            var holder = new VisualElement { pickingMode = PickingMode.Ignore };
+            holder.style.position = Position.Absolute;
+            holder.style.right = 22;
+            holder.style.top = 22 + frameSize + 4;
+            holder.style.width = frameSize;
+            holder.style.alignItems = Align.Center;
+            root.Add(holder);
+            _hint = holder;
+
+            var pill = new VisualElement { pickingMode = PickingMode.Ignore };
+            pill.style.flexDirection = FlexDirection.Row;
+            pill.style.alignItems = Align.Center;
+            pill.style.paddingLeft = 14; pill.style.paddingRight = 14;
+            pill.style.height = 32;
+            if (skin != null && skin.panelBrownDark != null) UiToolkitSkin.Slice(pill, skin.panelBrownDark, 0.3f, Color.white);
+            pill.Add(MiniLabel("[M] 지도", 16, new Color(0.95f, 0.88f, 0.7f)));
+            holder.Add(pill);
+
+            var note = MiniLabel("내 높이의 자원만 보여요", 14, new Color(0.85f, 0.93f, 1f));
+            note.style.marginTop = 4;
+            holder.Add(note);
+        }
+
+        private VisualElement _hint;
+
+        /// <summary>예전 미니맵 표시 설정 창이 커서를 원하던 자리. 지금은 지도(M)가 열려 있을 때 커서를 풀어 준다.</summary>
+        public static bool WantsCursor => WorldMapView.IsOpen;
+
+        private static Label MiniLabel(string text, float size, Color color)
+        {
+            var l = new Label(text) { pickingMode = PickingMode.Ignore };
+            l.AddToClassList("lt-text");
+            l.style.fontSize = size;
+            l.style.color = color;
+            l.style.unityFontStyleAndWeight = FontStyle.Bold;
+            l.style.unityTextOutlineWidth = 1f;
+            l.style.unityTextOutlineColor = new Color(0.03f, 0.05f, 0.1f, 0.95f);
+            if (LastTruckHud.SharedFont.HasValue) l.style.unityFontDefinition = LastTruckHud.SharedFont.Value;
+            return l;
         }
 
         public void SetVisible(bool visible)
         {
             if (_frame != null) _frame.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
+            if (_hint != null) _hint.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
         private void Place(VisualElement e, Vector2 pos, float size)
@@ -152,6 +227,22 @@ namespace LastTruck
             dot.style.display = DisplayStyle.Flex;
             dot.style.backgroundColor = color;
             Place(dot, pos, 9f);
+        }
+
+        /// <summary>가 본 곳 지도 바탕을 내 위치(center)가 미니맵 가운데에 오도록 옮긴다. ppm = 화면 픽셀 / 월드 m.</summary>
+        public void SetWorldView(Vector3 center, float ppm)
+        {
+            if (_terrain == null) return;
+            _terrain.style.width = WorldMapData.Width * ppm;
+            _terrain.style.height = WorldMapData.Height * ppm;
+            _terrain.style.left = _radius - (center.x - WorldMapData.Min.x) * ppm;
+            _terrain.style.top = _radius - (WorldMapData.Max.y - center.z) * ppm;
+        }
+
+        private static void FillParent(VisualElement e)
+        {
+            e.style.position = Position.Absolute;
+            e.style.left = 0; e.style.top = 0; e.style.right = 0; e.style.bottom = 0;
         }
 
         public void HideDotsFrom(int count)

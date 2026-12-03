@@ -30,7 +30,14 @@ namespace CraftingSystem
         [SerializeField] private Text authoredNameText;
         [SerializeField] private Text authoredSubText;
 
-public void Initialize(LastTruck.PlayerInteract playerInteract, EatController eat = null, TrapController trap = null)
+        // UI Toolkit 게이지는 씬이 바뀌어도 남는 오브젝트라서, 게임 씬이 닫히면 같이 지운다 (안 지우면 다음 게임에서 두 개가 겹친다)
+        private void OnDestroy()
+        {
+            if (_hud != null) Destroy(_hud.gameObject);
+            _hud = null;
+        }
+
+        public void Initialize(LastTruck.PlayerInteract playerInteract, EatController eat = null, TrapController trap = null)
         {
             _playerInteract = playerInteract;
             _eat = eat;
@@ -227,7 +234,8 @@ private void Update()
             var comp = _playerInteract != null ? _playerInteract.CurrentInteractable as Component : null;
             var label = comp as LastTruck.IInteractLabel;
             // 채집 대상이 방금 파괴됐으면(C# 참조만 남은 상태) 접근하지 않는다.
-            bool show = comp != null && label != null && !string.IsNullOrEmpty(label.InteractLabel);
+            // 채집 대상(돌/나무/광맥)은 이름을 띄우지 않는다: 캘 수 있으면 윤곽선으로 알려준다 (GatherOutlineHighlighter)
+            bool show = comp != null && label != null && !(comp is CraftingSystem.IGatherOutline) && !string.IsNullOrEmpty(label.InteractLabel);
             Camera cam = Camera.main;
             Vector3 sp = Vector3.zero;
             if (show)

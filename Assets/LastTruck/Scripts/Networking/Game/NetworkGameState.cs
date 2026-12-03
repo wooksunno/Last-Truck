@@ -33,6 +33,7 @@ namespace LastTruck.Networking
             None = 0,
             AllPlayersDead = 1,
             TruckDestroyed = 2,
+            Escaped = 3,   // 탈출 성공 (엔딩)
         }
 
         [Networked] public NetworkBool Started { get; set; }
@@ -43,6 +44,14 @@ namespace LastTruck.Networking
         [Networked] public int NightKilled { get; set; }
         [Networked, OnChangedRender(nameof(OnGameOverRender))] public int GameOver { get; set; }
         [Networked] public float TruckDurability { get; set; }
+
+        // 생존 조건 진행 (SurvivalDirector, 호스트가 계산해서 모두에게 보여 준다. 조건 종류는 회차로 정해지므로 보내지 않는다)
+        [Networked] public int SurvState { get; set; }
+        [Networked] public float SurvElapsed { get; set; }
+        [Networked] public int SurvCount { get; set; }
+        [Networked] public float SurvDamage { get; set; }
+        [Networked] public float SurvNext { get; set; }
+        [Networked] public int SurvBoss { get; set; }
         [Networked] private TickTimer LoadTimeout { get; set; }
         [Networked] public NetworkString<_32> HostName { get; set; }
         /// <summary>방장 변경 직후, 다른 사람들이 캐릭터를 되찾을 때까지 게임 전체를 멈춘다.</summary>
@@ -177,6 +186,17 @@ namespace LastTruck.Networking
                 NightKilled = gm.NightMonstersKilled;
             }
 
+            LastTruck.SurvivalDirector survival = LastTruck.SurvivalDirector.Instance;
+            if (survival != null)
+            {
+                SurvState = (int)survival.State;
+                SurvElapsed = survival.Elapsed;
+                SurvCount = survival.Count;
+                SurvDamage = survival.Damage;
+                SurvNext = survival.NextIn;
+                SurvBoss = survival.BossState;
+            }
+
             if (GameOver == 0)
             {
                 GameOverReason reason = CheckGameOver();
@@ -221,19 +241,65 @@ namespace LastTruck.Networking
 
         private GameOverReason CheckGameOver()
         {
+            // 탈출 성공 (게이트가 열렸고 부품 3종을 실은 트럭이 게이트에 도착)
+            if (LastTruck.StoryDirector.EscapeConditionMet()) return GameOverReason.Escaped;
+
             // 트럭 파괴
             if (Truck != null && Truck.IsBroken) return GameOverReason.TruckDestroyed;
 
             // 모든 플레이어 기절 (나간 사람은 제외)
             int activePlayers = 0;
+            NetworkPlayer last = null;
             foreach (PlayerRef player in Runner.ActivePlayers)
             {
                 activePlayers++;
                 NetworkPlayer character = NetworkPlayer.Find(player);
                 // 캐릭터가 아직 없으면(로딩/방장 변경 후 되찾는 중) 판정을 미룬다.
-                if (character == null || character.IsAlive) return GameOverReason.None;
+                if (character == null || character.IsAlive) { _soloDownAt = -1f; return GameOverReason.None; }
+                last = character;
             }
+
+            // 혼자 플레이: 살려 줄 동료가 없으니 쓰러져도 바로 끝내지 않는다.
+            // 잠시 뒤 트럭 옆에서 다시 일어나고, 대가로 트럭 내구도가 깎인다 (트럭이 부서지면 그때 게임 오버).
+            if (activePlayers == 1 && last != null && HostSoloRecover(last)) return GameOverReason.None;
+
             return activePlayers > 0 ? GameOverReason.AllPlayersDead : GameOverReason.None;
+        }
+
+        private const float SoloRecoverSeconds = 8f;
+        private const float SoloRecoverTruckCost = 0.15f;   // 다시 일어날 때마다 트럭 최대 내구도의 15%
+        private float _soloDownAt = -1f;
+
+        /// <summary>혼자 플레이 중 쓰러진 캐릭터를 잠시 뒤 트럭 옆에서 일으킨다. 아직 기다리는 중이거나 일으켰으면 true (게임 오버 아님).</summary>
+        private bool HostSoloRecover(NetworkPlayer character)
+        {
+            LastTruck.TruckInformation truck = Truck;
+            if (truck == null || truck.IsBroken) return false;
+
+            if (_soloDownAt < 0f)
+            {
+                _soloDownAt = Time.time;
+                HostAnnounce("쓰러졌다!", Mathf.RoundToInt(SoloRecoverSeconds) + "초 뒤 트럭에서 다시 일어납니다 (트럭 내구도 -" + Mathf.RoundToInt(SoloRecoverTruckCost * 100f) + "%)");
+                return true;
+            }
+            if (Time.time - _soloDownAt < SoloRecoverSeconds) return true;
+
+            _soloDownAt = -1f;
+            NetworkHealth health = character.GetComponent<NetworkHealth>();
+            if (health == null) return false;
+            health.Revive(0.5f);
+            health.GrantInvincibility(3f);
+
+            // 트럭 옆(트럭 뒤쪽 3m)으로 옮긴다
+            Vector3 spot = truck.transform.position - truck.transform.forward * 5f + Vector3.up * 1f;
+            if (Physics.Raycast(spot + Vector3.up * 20f, Vector3.down, out RaycastHit hit, 60f, ~0, QueryTriggerInteraction.Ignore))
+                spot = hit.point + Vector3.up * 0.3f;
+            var controller = character.GetComponent<NetworkCharacterController>();
+            if (controller != null) controller.Teleport(spot, character.transform.rotation);
+
+            truck.SetDurability(Mathf.Max(1f, truck.CurrentDurability - truck.MaxDurability * SoloRecoverTruckCost));
+            HostSystemMessage("트럭 곁에서 겨우 정신을 차렸다. (트럭 내구도 -" + Mathf.RoundToInt(SoloRecoverTruckCost * 100f) + "%)");
+            return true;
         }
 
         /// <summary>
@@ -261,6 +327,10 @@ namespace LastTruck.Networking
         public override void Render()
         {
             if (!HasStateAuthority && GameLauncher.Instance != null) GameLauncher.Instance.SetCachedHostNickname(HostName.ToString());
+
+            // 클라이언트도 인원 수를 알아야 생존 조건 목표(혼자면 줄어드는 처치 수/보스 수)를 호스트와 같게 보여 준다
+            if (!HasStateAuthority && GameManager.Instance != null)
+                GameManager.Instance.PlayerCount = Mathf.Max(1, NetworkPlayer.All.Count);
 
             // 게임 전체 멈춤 (모든 컴퓨터 같은 화면)
             if (Held && !_holdShown)
@@ -293,6 +363,10 @@ namespace LastTruck.Networking
 
                 // 트럭 내구도 (몬스터가 호스트에서 깎은 값)
                 if (Started && Truck != null) Truck.ApplyNetworkDurability(TruckDurability);
+
+                // 생존 조건 진행 (호스트 값)
+                LastTruck.SurvivalDirector survival = LastTruck.SurvivalDirector.Instance;
+                if (Started && survival != null) survival.ApplyNetworkState(SurvState, SurvElapsed, SurvCount, SurvDamage, SurvNext, SurvBoss);
             }
         }
 
@@ -301,12 +375,19 @@ namespace LastTruck.Networking
             if (GameOver == 0 || _gameOverShown) return;
             _gameOverShown = true;
 
+            GameLauncher launcher = GameLauncher.Instance;
+            if (launcher != null) launcher.NotifyGameOver();
+
+            // 탈출 성공은 패배가 아니라 엔딩 화면
+            if ((GameOverReason)GameOver == GameOverReason.Escaped)
+            {
+                LastTruck.StoryDirector.ShowEnding(false);
+                return;
+            }
+
             string message = (GameOverReason)GameOver == GameOverReason.TruckDestroyed
                 ? "트럭이 파괴되었습니다."
                 : "모든 플레이어가 기절했습니다.";
-
-            GameLauncher launcher = GameLauncher.Instance;
-            if (launcher != null) launcher.NotifyGameOver();
 
             SystemUI.Alert("게임 오버", message, () =>
             {

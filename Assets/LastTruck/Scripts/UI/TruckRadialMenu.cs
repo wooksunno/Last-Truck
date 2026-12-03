@@ -6,7 +6,7 @@ using UnityEngine.UIElements;
 namespace LastTruck
 {
     /// <summary>
-    /// 트럭 원형 메뉴: 트럭 근처에서 Tab을 누르면 화면 가운데에 5개 항목(보관함/제작/가공/도감/강화)이 원 둘레에 펼쳐진다.
+    /// 트럭 원형 메뉴: 트럭 근처에서 Tab을 누르면 화면 가운데에 6개 항목(보관함/제작/가공/도감/강화/도전과제)이 원 둘레에 펼쳐진다.
     ///
     /// 조작 (마우스 플릭)
     ///  - 열리면 커서는 숨겨지고, 마우스를 움직인 만큼 "가상 커서"(중심에서의 벡터 v)가 움직인다.
@@ -21,7 +21,7 @@ namespace LastTruck
     [DefaultExecutionOrder(2000)]
     public class TruckRadialMenu : MonoBehaviour
     {
-        public const int Count = 5;
+        public const int Count = 6;
         private const string SettingsPath = "UI/LastTruckRadialPanelSettings";
         private const string UssPath = "UI/LastTruckHud";
 
@@ -34,13 +34,41 @@ namespace LastTruck
         private const float MouseSensitivity = 14f;
         private const float HoldSeconds = 0.3f;
 
-        private static readonly string[] Names = { "보관함", "제작", "가공", "도감", "강화" };
+        private static readonly string[] Names = { "보관함", "제작", "가공", "도감", "강화", "도전과제" };
 
         /// <summary>항목이 확정됐을 때 (0 보관함, 1 제작, 2 가공, 3 도감, 4 강화).</summary>
         public static event Action<int> Selected;
 
         private static TruckRadialMenu _instance;
         public static bool IsOpen => _instance != null && _instance._open;
+
+        /// <summary>
+        /// 튜토리얼이 "이 칸을 골라 보세요" 하는 동안 그 칸 번호 (-1이면 제한 없음). 다른 칸을 확정하려 하면 열린 채로 두고 막는다.
+        /// </summary>
+        public static int OnlyIndex = -1;
+
+        /// <summary>항목 i가 화면에서 차지하는 곳 (화면 비율 0~1, 왼쪽 위 기준). 메뉴가 닫혀 있으면 null.</summary>
+        public static Rect? NodeRect(int i)
+        {
+            if (_instance == null || !_instance._open || i < 0 || i >= Count) return null;
+            return ScreenRect(_instance._nodes[i]);
+        }
+
+        /// <summary>바퀴 전체(바깥 원판)가 화면에서 차지하는 곳. 튜토리얼 카드를 그 옆에 둘 때 쓴다.</summary>
+        public static Rect? WheelRect()
+        {
+            if (_instance == null || !_instance._open) return null;
+            return ScreenRect(_instance._disc);
+        }
+
+        private static Rect? ScreenRect(VisualElement e)
+        {
+            if (e == null || e.panel == null) return null;
+            Vector2 size = e.panel.visualTree.layout.size;
+            Rect b = e.worldBound;
+            if (size.x < 1f || float.IsNaN(b.width) || b.width < 1f) return null;
+            return new Rect(b.x / size.x, b.y / size.y, b.width / size.x, b.height / size.y);
+        }
 
         // ---------------------------------------------------------------- 계산 (정적)
 
@@ -79,6 +107,7 @@ namespace LastTruck
         private bool _processLocked;
 
         private VisualElement _overlay;
+        private VisualElement _disc;
         private readonly VisualElement[] _nodes = new VisualElement[Count];
         private readonly VisualElement[] _locks = new VisualElement[Count];
         private readonly float[] _scale = new float[Count];
@@ -102,6 +131,7 @@ namespace LastTruck
         {
             _instance = null;
             Selected = null;
+            OnlyIndex = -1;
         }
 
         private void Awake()
@@ -124,7 +154,8 @@ namespace LastTruck
         /// <summary>
         /// 원형 메뉴를 연다. UI 에셋이 없어서 메뉴를 못 만들면 예전처럼 트럭 창을 바로 연다.
         /// </summary>
-        public static void Open(TruckStation truck, PlayerInventory player)
+        /// <param name="sticky">true면 Tab을 이미 뗀 상태로 연다 (톡 눌러 연 것처럼 클릭으로 고른다). 튜토리얼이 Tab 입력을 받은 뒤 대신 열어 줄 때 쓴다.</param>
+        public static void Open(TruckStation truck, PlayerInventory player, bool sticky = false)
         {
             if (truck == null || player == null) return;
 
@@ -134,6 +165,7 @@ namespace LastTruck
                 return;
             }
             _instance.Show(truck, player);
+            _instance._sticky = sticky;
         }
 
         private bool EnsureBuilt()
@@ -182,12 +214,13 @@ namespace LastTruck
 
             // 바깥 원판
             var disc = new VisualElement { pickingMode = PickingMode.Ignore };
+            _disc = disc;
             disc.style.position = Position.Absolute;
             float discSize = (RingRadius + NodeSize * 0.62f) * 2f;
             disc.style.left = c - discSize * 0.5f; disc.style.top = c - discSize * 0.5f;
             disc.style.width = discSize; disc.style.height = discSize;
             disc.style.backgroundImage = new StyleBackground(skin.roundBrownDark);
-            disc.style.unityBackgroundImageTintColor = new Color(0.55f, 0.46f, 0.4f, 0.78f);
+            disc.style.unityBackgroundImageTintColor = skin.ThemeTint(skin.roundBrownDark, new Color(0.55f, 0.46f, 0.4f, 0.78f));
             wheel.Add(disc);
 
             // 가운데 원 + 이름
@@ -215,7 +248,7 @@ namespace LastTruck
             _centerLabel.style.display = DisplayStyle.None;
             _center.Add(_centerLabel);
 
-            // 항목 5개
+            // 원 둘레에 놓일 항목
             for (int i = 0; i < Count; i++)
             {
                 Vector2 off = NodeOffset(i, Count, RingRadius);
@@ -230,8 +263,10 @@ namespace LastTruck
 
                 var icon = new VisualElement { pickingMode = PickingMode.Ignore };
                 icon.style.width = 76; icon.style.height = 76;
-                var sp = UiIcons.Get(GameUIController.TabIconNames[i]);
+                string iconName = GameUIController.TabIconNames[i];
+                var sp = UiIcons.Get(iconName);
                 if (sp != null) icon.style.backgroundImage = new StyleBackground(sp);
+                if (iconName == "medal") icon.style.unityBackgroundImageTintColor = (Color)new Color32(128, 84, 32, 255);
                 node.Add(icon);
 
                 // 잠김 표시 (가공: 설비가 없을 때)
@@ -316,13 +351,13 @@ namespace LastTruck
 
             bool heldLong = Time.unscaledTime - _openedAt >= HoldSeconds;
 
-            if (Input.GetKeyDown(KeyCode.Escape) || Input.GetMouseButtonDown(1) || (_sticky && Input.GetKeyDown(KeyCode.Tab)))
+            if (Input.GetKeyDown(KeyCode.Escape) || Input.GetMouseButtonDown(1) || (_sticky && KeyBindings.Down(GameAction.Inventory)))
             {
                 Close(true);
                 return;
             }
 
-            if (Input.GetKeyUp(KeyCode.Tab))
+            if (KeyBindings.Up(GameAction.Inventory))
             {
                 if (heldLong)
                 {
@@ -356,6 +391,13 @@ namespace LastTruck
         private void Confirm()
         {
             int idx = _index;
+            if (OnlyIndex >= 0 && idx != OnlyIndex)
+            {
+                // 튜토리얼이 가리키는 칸이 아니다: 닫지 않고 클릭으로 다시 고르게 한다
+                _sticky = true;
+                LastTruck.Audio.Sfx.Play("ui_click", 0.35f, 0.7f, 0.02f);
+                return;
+            }
             TruckStation truck = _truck;
             PlayerInventory player = _player;
             PlayerMove move = _move;
@@ -385,7 +427,7 @@ namespace LastTruck
                 bool locked = i == 2 && _processLocked;
                 Color tint = sel ? new Color(1f, 0.86f, 0.45f, 1f)
                     : (locked ? new Color(0.5f, 0.5f, 0.55f, 1f) : new Color(0.88f, 0.8f, 0.72f, 1f));
-                _nodes[i].style.unityBackgroundImageTintColor = tint;
+                { LastTruckUiSkin sk = LastTruckUiSkin.Get(); _nodes[i].style.unityBackgroundImageTintColor = sk != null ? sk.ThemeTint(sk.roundBrown, tint) : tint; }
             }
 
             // 가운데: 고른 항목 이름 (없으면 트럭 그림)

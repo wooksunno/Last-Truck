@@ -51,6 +51,21 @@ namespace LastTruck.Networking
             NetworkPauseOverlay.Show(title, message);
         }
 
+        /// <summary>
+        /// 조용한 멈춤 (튜토리얼 카드): 시간/몬스터/조작만 멈춘다. 안내 패널, 소리 정지, UI 클릭 막기는 하지 않는다
+        /// (튜토리얼 카드는 눌러야 넘어가고, 배경음은 계속 흘러야 자연스럽다).
+        /// </summary>
+        public static void BeginQuiet(string reason)
+        {
+            bool wasPaused = IsPaused;
+            Reasons.Add(reason);
+            if (!wasPaused)
+            {
+                _savedTimeScale = Time.timeScale > 0f ? Time.timeScale : 1f;
+                Time.timeScale = 0f;
+            }
+        }
+
         public static void End(string reason)
         {
             if (!Reasons.Remove(reason ?? MigrationReason)) return;

@@ -41,6 +41,12 @@ namespace Combat
             public float gasTickInterval;
             public int gasTickDamage;
             public float throwSpeed;
+            public int pellets;          // Hitscan: 한 번에 나가는 산탄 수 (0/1이면 한 발)
+            public float spreadAngle;    // 산탄이 퍼지는 각도 (도)
+            public bool pierce;          // Hitscan: 일직선 위의 적을 모두 꿰뚫는다 (단단한 지형에서 멈춤)
+            public bool cleave;          // MeleeArc: 부채꼴 안의 적을 모두 벤다 (기본은 가장 가까운 1명)
+            public string swingAnim;     // MeleeArc: 휘두르는 애니메이션 (비우면 AtkSlash)
+            public GrenadeProjectile.AreaKind area;   // Throw: 터진 자리에 남는 것 (독가스/불길/신호탄 불빛)
         }
 
         [SerializeField] private Camera targetCamera;
@@ -150,6 +156,8 @@ namespace Combat
             public bool isGun;
             [Tooltip("탄피 종류: 0 없음, 1 권총탄, 2 소총탄")]
             public int casing;
+            [Tooltip("총 모델의 총구가 로컬 +Z인 경우 (KayKit 산탄총/석궁). 끄면 Kenney 블래스터처럼 -Z")]
+            public bool facesPlusZ;
         }
 
         [Header("손에 드는 무기 모델 (근접/총)")]
@@ -220,6 +228,44 @@ namespace Combat
         /// <summary>나무/돌처럼 때려서 캐는 대상인가 (풀/약초는 제외).</summary>
         public static bool IsPunchGatherItem(string itemId) => itemId == ItemIds.Wood || itemId == ItemIds.Stone;
 
+        /// <summary>풀/약초/선인장처럼 땅에서 뽑는 식물인가 (때리지 않고 숙여서 뽑는 모션).</summary>
+        public static bool IsPluckItem(string itemId) => !string.IsNullOrEmpty(itemId) && !IsPunchGatherItem(itemId);
+
+        private const float PluckImpactDelay = 0.3f;
+
+        /// <summary>풀/약초/선인장을 캘 때: 대상 쪽으로 돌아 몸을 숙여 뽑는 동작 + 식물이 흔들리고 잎조각이 튄다 (네트워크로 다른 사람에게도 보인다).</summary>
+        public void PlayGatherPluck(Transform target)
+        {
+            if (target == null)
+                return;
+            FaceDirection(target.position - transform.position);
+            Vector3 p = target.position;
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            PlayAttackAnim(GatherTriggerPrefix + "H|" +
+                           p.x.ToString("F2", inv) + "|" + p.y.ToString("F2", inv) + "|" + p.z.ToString("F2", inv));
+        }
+
+        private IEnumerator PluckImpactRoutine(Vector3 targetPosition)
+        {
+            yield return new WaitForSeconds(PluckImpactDelay);
+
+            GatherableProp best = null;
+            float bestDist = 0.5f * 0.5f;
+            foreach (GatherableProp prop in GatherableProp.AllProps)
+            {
+                if (prop == null || prop.IsDone || !IsPluckItem(prop.ItemId))
+                    continue;
+                float d = (prop.transform.position - targetPosition).sqrMagnitude;
+                if (d < bestDist) { bestDist = d; best = prop; }
+            }
+            if (best == null)
+                yield break;
+
+            PlantWobble.Wobble(best.Root, transform.position);
+            ActionFx.Leaves(best.Root.transform.position + Vector3.up * 0.3f, best.ItemId, 4);
+            LastTruck.Audio.Sfx.PlayAt("gather_plant", best.Root.transform.position, 1f, 1f, 0.05f);   // 풀이 바스락
+        }
+
         public static bool IsPickaxe(string itemId) =>
             itemId == ItemIds.WoodPickaxe || itemId == ItemIds.StonePickaxe ||
             itemId == ItemIds.CopperPickaxe || itemId == ItemIds.IronPickaxe;
@@ -259,6 +305,14 @@ namespace Combat
                 return false;
 
             if (!_remoteView) AttackAnimPlayed?.Invoke(signal);
+
+            // 식물 뽑기("H"): 애니메이터 트리거 없이 몸짓 연출(ActionPose)로 처리한다
+            if (parts[1] == "H")
+            {
+                ActionPose.For(gameObject).Pluck();
+                StartCoroutine(PluckImpactRoutine(new Vector3(x, y, z)));
+                return true;
+            }
             StartCoroutine(GatherImpactRoutine(new Vector3(x, y, z), withPickaxe ? pickaxeImpactDelay : gatherImpactDelay));
 
             string trigger = withPickaxe && HasAnimParam(PickaxeChopTrigger) ? PickaxeChopTrigger : "AtkPunch";
@@ -301,14 +355,23 @@ namespace Combat
                     if (d < oreDist) { oreDist = d; ore = node; }
                 }
                 if (ore != null)
+                {
                     TreeShake.Shake(ore.gameObject, ore.transform.position, me, rockShakeAmplitudeScale, rockShakeFrequencyScale);
+                    LastTruck.Audio.Sfx.PlayAt("gather_rock", targetPosition, 1f, 1.05f, 0.05f);
+                }
                 yield break;
             }
 
             if (best.ItemId == ItemIds.Wood)
+            {
                 TreeShake.Shake(best.Root, best.transform.position, me);
+                LastTruck.Audio.Sfx.PlayAt("gather_wood", targetPosition, 1f, 1f, 0.05f);
+            }
             else
+            {
                 TreeShake.Shake(best.Root, best.Root.transform.position, me, rockShakeAmplitudeScale, rockShakeFrequencyScale);
+                LastTruck.Audio.Sfx.PlayAt("gather_rock", targetPosition, 1f, 0.95f, 0.05f);
+            }
         }
 
         private bool PlayAttackAnim(string trigger)
@@ -320,6 +383,11 @@ namespace Combat
             if (!_remoteView) AttackAnimPlayed?.Invoke(trigger);
             _attackLayerHoldUntil = Time.time + 0.25f;     // 전이가 시작될 때까지 레이어를 켜 둔다
             _animator.SetTrigger(trigger);
+            // 휘두르는 소리 (총 쏘는 동작에는 내지 않는다 - 총소리는 따로)
+            if (trigger == "AtkSlash" || trigger == "AtkStab" || trigger == "AtkChop")
+                LastTruck.Audio.Sfx.PlayAt("swing_blade", transform.position, 1f, trigger == "AtkChop" ? 0.85f : 1f, 0.05f);
+            else if (trigger == "AtkPunch" || trigger == "AtkThrow")
+                LastTruck.Audio.Sfx.PlayAt("swing_light", transform.position, 1f, 1.1f, 0.05f);
             return true;
         }
 
@@ -376,7 +444,7 @@ namespace Combat
                 GameObject visual = Instantiate(model.prefab, _heldMeleeObj.transform);
                 visual.name = "Model";
                 _heldGunModel = visual.transform;
-                _heldGunModel.localRotation = Quaternion.Euler(0f, 180f, 0f);
+                _heldGunModel.localRotation = model.facesPlusZ ? Quaternion.identity : Quaternion.Euler(0f, 180f, 0f);
                 _heldGunModel.localScale = Vector3.one * Mathf.Max(0.01f, model.scale);
                 _heldGunBasePos = Vector3.zero;
                 _heldGunModel.localPosition = _heldGunBasePos;
@@ -436,6 +504,8 @@ namespace Combat
             switch (itemId)
             {
                 case ItemIds.Pistol: return 0.4f;
+                case ItemIds.Shotgun: return 0.6f;
+                case ItemIds.Crossbow: return 0.25f;
                 case ItemIds.Ak47: return 0.3f;
                 case ItemIds.PlatinumSniperRifle: return 0.8f;
                 case ItemIds.ShredderDrillLauncher: return 0.6f;
@@ -452,6 +522,12 @@ namespace Combat
 
             bool heavy = _activeWeaponId == ItemIds.IronFieldCannon || _activeWeaponId == ItemIds.ShredderDrillLauncher
                          || _activeWeaponId == ItemIds.PlatinumRailCannon;
+            if (heavy && CombatFx.Load("FX_Explosion_01") != null)
+            {
+                CombatFx.Spawn("FX_Explosion_01", point + normal * 0.05f, Quaternion.identity, 0.9f, 5f);
+                Combat.CameraShake.Shake(0.2f);
+                return;
+            }
             GameObject prefab = heavy && explosionVfxPrefab != null ? explosionVfxPrefab : bulletHitVfxPrefab;
             if (prefab == null)
             {
@@ -538,6 +614,46 @@ namespace Combat
         }
 
         private const string AttackLayerName = "Attack";
+
+        // ---------- 내구도: 적을 실제로 맞혔을 때만 닳는다 ----------
+        // 공격을 시작할 때 BeginAttackWear로 "이번 공격"을 열어 두고, 피해를 준 순간 WearOnHit이 한 번만 깎는다
+        // (산탄/관통/휘두르기로 여러 마리를 맞혀도 공격 한 번에 1만 닳는다). 허공을 치거나 벽만 맞히면 닳지 않는다.
+        private int _attackSerial, _wornSerial = -1;
+        private string _attackWeaponId;
+
+        private void BeginAttackWear(string weaponId)
+        {
+            _attackSerial++;
+            _attackWeaponId = weaponId;
+        }
+
+        private void WearOnHit()
+        {
+            if (_remoteView || _wornSerial == _attackSerial) return;
+            _wornSerial = _attackSerial;
+            WearIfStillHolding(_attackWeaponId);
+        }
+
+        /// <summary>날아가는 화살/총알용: 적에게 맞는 순간 한 번만 그 무기를 깎는다.</summary>
+        private System.Action ProjectileWear()
+        {
+            string weaponId = _attackWeaponId;
+            bool worn = false;
+            return () =>
+            {
+                if (worn || this == null) return;
+                worn = true;
+                WearIfStillHolding(weaponId);
+            };
+        }
+
+        // 맞는 사이에 다른 칸으로 바꿨으면 엉뚱한 아이템이 닳지 않게 건너뛴다
+        private void WearIfStillHolding(string weaponId)
+        {
+            if (_inventory == null || string.IsNullOrEmpty(weaponId)) return;
+            ItemData held = _inventory.SelectedItem;
+            if (held != null && held.itemID == weaponId) _inventory.WearSelectedTool();
+        }
 
         private IEnumerator DelayedMeleeArc(WeaponStats stats, float delay)
         {
@@ -702,7 +818,135 @@ namespace Combat
                     throwSpeed = 17f, effectColor = new Color(0.62f, 0.6f, 0.56f),
                 }
             },
+
+            // ───── 추가 무기 ─────
+            {
+                // 구리 단검: 피해는 약하지만 아주 빠르게 찌른다 (초반 근접)
+                ItemIds.CopperDagger, new WeaponStats
+                {
+                    behavior = WeaponBehavior.MeleeArc, damage = 11, range = 1.4f, cooldown = 0.24f,
+                    coneAngle = 100f, effectColor = new Color(0.95f, 0.7f, 0.45f), swingAnim = "AtkStab",
+                }
+            },
+            {
+                // 전투 도끼: 느리게 내려찍지만 앞의 적을 모두 벤다 (몰려올 때)
+                ItemIds.BattleAxe, new WeaponStats
+                {
+                    behavior = WeaponBehavior.MeleeArc, damage = 42, range = 2.0f, cooldown = 0.95f,
+                    coneAngle = 150f, effectColor = new Color(1f, 0.85f, 0.7f), cleave = true, swingAnim = "AtkChop",
+                }
+            },
+            {
+                // 돌도끼 / 철도끼: 나무를 빨리 베는 도구지만 급할 땐 무기로도 쓴다 (도구라 무기보다는 약하다, ToolStats 참고)
+                ItemIds.StoneAxe, new WeaponStats
+                {
+                    behavior = WeaponBehavior.MeleeArc, damage = 12, range = 1.6f, cooldown = 0.55f,
+                    coneAngle = 110f, effectColor = new Color(0.75f, 0.72f, 0.66f), swingAnim = "AtkChop",
+                }
+            },
+            {
+                ItemIds.IronAxe, new WeaponStats
+                {
+                    behavior = WeaponBehavior.MeleeArc, damage = 14, range = 1.7f, cooldown = 0.5f,
+                    coneAngle = 120f, effectColor = new Color(0.85f, 0.88f, 0.95f), swingAnim = "AtkChop",
+                }
+            },
+            {
+                // 산탄총: 가까이서 산탄 7발이 부채꼴로 퍼진다 (붙은 적에게 강하고 멀면 약하다)
+                ItemIds.Shotgun, new WeaponStats
+                {
+                    behavior = WeaponBehavior.Hitscan, damage = 9, range = 15f, cooldown = 0.85f,
+                    pellets = 7, spreadAngle = 24f, effectColor = new Color(1f, 0.8f, 0.45f),
+                }
+            },
+            {
+                // 석궁: 줄 서서 오는 적을 한 번에 꿰뚫는다
+                ItemIds.Crossbow, new WeaponStats
+                {
+                    behavior = WeaponBehavior.Hitscan, damage = 28, range = 38f, cooldown = 1.1f,
+                    pierce = true, effectColor = new Color(0.75f, 0.6f, 0.4f),
+                }
+            },
+            {
+                // 화염병: 터지면서 피해 + 그 자리에 5초 동안 불길이 남아 계속 태운다
+                ItemIds.Molotov, new WeaponStats
+                {
+                    behavior = WeaponBehavior.Throw, damage = 15, range = 18f, cooldown = 1.0f,
+                    blastRadius = 2.6f, gasDuration = 5f, gasTickInterval = 0.5f, gasTickDamage = 6,
+                    throwSpeed = 14f, effectColor = new Color(1f, 0.5f, 0.12f), area = GrenadeProjectile.AreaKind.Fire,
+                }
+            },
+            {
+                // 신호탄: 피해는 없고, 떨어진 자리를 45초 동안 붉게 밝힌다 (밤 길잡이 / 어두운 동굴)
+                ItemIds.SignalFlare, new WeaponStats
+                {
+                    behavior = WeaponBehavior.Throw, damage = 0, range = 22f, cooldown = 0.6f,
+                    blastRadius = 0.5f, gasDuration = 45f, gasTickInterval = 1f, gasTickDamage = 0,
+                    throwSpeed = 16f, effectColor = new Color(1f, 0.25f, 0.2f), area = GrenadeProjectile.AreaKind.Flare,
+                }
+            },
         };
+
+        // ───── 도구로 때리기 ─────
+        // 곡괭이·드릴·호미·펌프 같은 도구도 손에 든 채로 휘둘러 때릴 수 있다.
+        // 세기: 맨손(8, 0.5초 → 초당 16) < 도구(10~14, 0.55초 → 초당 18~25) < 가장 약한 무기(나무 창 초당 30).
+        // 적을 맞혔을 때만 도구 내구도가 1 닳는다 (근접 무기와 같은 규칙).
+        private static readonly Dictionary<string, int> ToolHitDamage = new Dictionary<string, int>
+        {
+            { ItemIds.WoodPickaxe, 10 },
+            { ItemIds.StonePickaxe, 11 },
+            { ItemIds.CopperPickaxe, 12 },
+            { ItemIds.IronPickaxe, 13 },
+            { ItemIds.PlatinumDrill, 14 },
+            { ItemIds.DiamondCrusher, 14 },
+            { ItemIds.HerbHoe, 10 },
+            { ItemIds.CopperHandPump, 10 },
+        };
+
+        private const int GenericToolDamage = 10;
+
+        /// <summary>무기 목록에 없는 도구를 휘두를 때의 수치. 도구가 아니면 false (맨손처럼 주먹으로 때린다).</summary>
+        private static bool TryGetToolStats(ItemData item, out WeaponStats stats)
+        {
+            stats = default;
+            if (item == null || item.itemID == ItemIds.FishingRod || item.itemID == ItemIds.LeatherPouchBackpack)
+                return false;
+            int damage;
+            if (!ToolHitDamage.TryGetValue(item.itemID, out damage))
+            {
+                bool tool = item.itemType == ItemType.Tool && (item.HasDurability || item.toolTier > 0);
+                if (!tool) return false;
+                damage = GenericToolDamage;
+            }
+            stats = new WeaponStats
+            {
+                behavior = WeaponBehavior.MeleeArc, damage = damage, range = 1.6f, cooldown = 0.55f,
+                coneAngle = 110f, effectColor = new Color(0.8f, 0.76f, 0.7f), swingAnim = PickaxeChopTrigger,
+            };
+            return true;
+        }
+
+        /// <summary>
+        /// 무기·도구가 아닌 아이템(재료 등)을 든 채로 왼클릭하면 맨손과 똑같이 주먹으로 때린다.
+        /// 왼클릭에 따로 쓰임이 있는 아이템(음식·약·키트 먹기, 낚싯대, 가방 열기)은 그 쓰임을 지킨다.
+        /// </summary>
+        private static bool CanPunchHolding(ItemData item)
+        {
+            if (item == null) return true;
+            if (item.itemID == ItemIds.FishingRod || item.itemID == ItemIds.LeatherPouchBackpack) return false;
+            return !EatController.IsEdible(item.itemID);
+        }
+
+        private bool HasHeldModel(string itemId)
+        {
+            if (heldMelee == null || string.IsNullOrEmpty(itemId)) return false;
+            foreach (HeldModel m in heldMelee)
+                if (m != null && m.prefab != null && m.itemId == itemId) return true;
+            return false;
+        }
+
+        /// <summary>도끼 (나무를 빨리 베고, 캘 때 도끼로 내려찍는다).</summary>
+        public static bool IsAxe(string itemId) => itemId == ItemIds.StoneAxe || itemId == ItemIds.IronAxe;
 
         private void Awake()
         {
@@ -749,7 +993,8 @@ namespace Combat
             ItemData selected = _inventory.SelectedItem;
             UpdateHeldMelee(selected != null ? selected.itemID : null);
             WeaponStats stats = default;
-            bool hasWeapon = !blocked && selected != null && Weapons.TryGetValue(selected.itemID, out stats);
+            bool hasWeapon = !blocked && selected != null &&
+                             (Weapons.TryGetValue(selected.itemID, out stats) || TryGetToolStats(selected, out stats));
 
             // 팝업/UI 위에 마우스가 있어 공격만 막힌 경우에도 활은 손에 계속 들고 있는다.
             bool holdingBow = selected != null && Weapons.TryGetValue(selected.itemID, out WeaponStats heldStats) &&
@@ -766,7 +1011,7 @@ namespace Combat
                 UnequipRifle();
 
             // 곡괭이처럼 무기는 아니지만 손에 모델이 보이는 도구도 알려서, 다른 사람 화면에서도 들고 있게 한다
-            ReportHeldWeapon(selected != null && (Weapons.ContainsKey(selected.itemID) || IsPickaxe(selected.itemID)) ? selected.itemID : null);
+            ReportHeldWeapon(selected != null && (Weapons.ContainsKey(selected.itemID) || IsPickaxe(selected.itemID) || HasHeldModel(selected.itemID)) ? selected.itemID : null);
 
             if (!hasWeapon || selected.itemID != _activeWeaponId)
             {
@@ -775,8 +1020,9 @@ namespace Combat
                 _activeWeaponId = hasWeapon ? selected.itemID : null;
                 if (!hasWeapon)
                 {
-                    bool handEmpty = !blocked && selected == null;
-                    UpdateFistAttack(handEmpty);
+                    // 빈손이거나, 무기·도구가 아닌 아이템(재료 등)을 들었으면 맨손과 똑같이 주먹으로 때린다
+                    bool canPunch = !blocked && CanPunchHolding(selected);
+                    UpdateFistAttack(canPunch);
                     return;
                 }
             }
@@ -784,12 +1030,13 @@ namespace Combat
             switch (stats.behavior)
             {
                 case WeaponBehavior.Hitscan:
-                    if (Input.GetMouseButtonDown(0))
+                    if (KeyBindings.Down(GameAction.Attack))
                     {
                         _pressVetoed = RaycastHitsWorldInteractable(stats.range);
                         if (!_pressVetoed && Time.time >= _nextFireTime)
                         {
                             _nextFireTime = Time.time + stats.cooldown;
+                            BeginAttackWear(selected.itemID);   // 내구도는 적을 실제로 맞혔을 때만 닳는다 (허공에 쏘면 안 닳는다)
                             if (holdingRifle && bulletPrefab != null)
                                 FireBullet(stats);
                             else
@@ -801,35 +1048,38 @@ namespace Combat
                                 OnGunFired(selected.itemID, true, transform.position + Vector3.up * 1.2f, transform.right, 0);
                             }
                             StartAttackRecovery(stats.cooldown);
-                            _inventory.WearSelectedTool();   // 한 발 쏠 때마다 무기가 닳는다
                         }
                     }
                     break;
 
                 case WeaponBehavior.MeleeArc:
-                    if (Input.GetMouseButtonDown(0))
+                    if (KeyBindings.Down(GameAction.Attack))
                     {
                         _pressVetoed = RaycastHitsWorldInteractable(stats.range);
                         if (!_pressVetoed && Time.time >= _nextFireTime)
                         {
                             _nextFireTime = Time.time + stats.cooldown;
+                            BeginAttackWear(selected.itemID);   // 허공을 휘두르면 닳지 않고, 적을 맞혔을 때만 닳는다
                             AutoFaceNearestTarget(meleeAutoFaceRange);
-                            bool stab = selected.itemID == ItemIds.WoodSpear;
-                            if (PlayAttackAnim(stab ? "AtkStab" : "AtkSlash"))
-                                StartCoroutine(DelayedMeleeArc(stats, stab ? stabImpactDelay : slashImpactDelay));
+                            string swing = selected.itemID == ItemIds.WoodSpear ? "AtkStab"
+                                         : !string.IsNullOrEmpty(stats.swingAnim) ? stats.swingAnim : "AtkSlash";
+                            // 내려찍기(도끼) 애니메이션이 없는 컨트롤러면 베기로 대신한다
+                            if (swing == PickaxeChopTrigger && !HasAnimParam(PickaxeChopTrigger)) swing = "AtkSlash";
+                            float impact = swing == "AtkStab" ? stabImpactDelay : swing == PickaxeChopTrigger ? pickaxeImpactDelay : slashImpactDelay;
+                            if (PlayAttackAnim(swing))
+                                StartCoroutine(DelayedMeleeArc(stats, impact));
                             else
                                 FireMeleeArc(stats);
                             StartAttackRecovery(stats.cooldown);
-                            _inventory.WearSelectedTool();   // 한 번 휘두를 때마다 무기가 닳는다
                         }
                     }
                     break;
 
                 case WeaponBehavior.ContinuousCone:
-                    if (Input.GetMouseButtonDown(0))
+                    if (KeyBindings.Down(GameAction.Attack))
                         _pressVetoed = RaycastHitsWorldInteractable(stats.range);
 
-                    if (!_pressVetoed && Input.GetMouseButton(0))
+                    if (!_pressVetoed && KeyBindings.Held(GameAction.Attack))
                     {
                         // 근처에 적이 있으면 그쪽으로, 없으면 지금 바라보는 방향으로 그대로 뿜는다
                         AutoFaceNearestTarget(stats.range);
@@ -838,8 +1088,8 @@ namespace Combat
                         {
                             _isFlameActive = true;
                             SetShootingPose(true);
-                            if (selected.itemID == ItemIds.Flamethrower && flamethrowerVfxPrefab != null)
-                                StartFlameVfx(stats);
+                            if (HasConeVfx(selected.itemID))
+                                StartFlameVfx(stats, selected.itemID);
                             else
                                 _flameEffectRoutine = StartCoroutine(FlameEffectRoutine(stats));
                             if (!_remoteView) FlameChanged?.Invoke(true);
@@ -848,11 +1098,11 @@ namespace Combat
                         if (Time.time >= _nextFireTime)
                         {
                             _nextFireTime = Time.time + stats.cooldown;
-                            FireCone(stats);
+                            bool coneHit = FireCone(stats);
                             Combat.CameraShake.Shake(0.05f);     // 화염 뿜는 동안 은은한 진동
 
-                            // 연사 무기는 뿜은 시간 0.6초마다 1씩 닳는다 (틱마다 닳으면 너무 빨리 부서진다)
-                            _coneWearTime += stats.cooldown;
+                            // 연사 무기는 적에게 닿은 시간 0.6초마다 1씩 닳는다 (허공에 뿜는 동안은 닳지 않는다)
+                            if (coneHit) _coneWearTime += stats.cooldown;
                             if (_coneWearTime >= ConeWearInterval)
                             {
                                 _coneWearTime = 0f;
@@ -860,7 +1110,7 @@ namespace Combat
                             }
                         }
                     }
-                    else if (_isFlameActive && (Input.GetMouseButtonUp(0) || !Input.GetMouseButton(0)))
+                    else if (_isFlameActive && (KeyBindings.Up(GameAction.Attack) || !KeyBindings.Held(GameAction.Attack)))
                     {
                         StopFlameEffect();
                         StartAttackRecovery(stats.cooldown);
@@ -868,7 +1118,7 @@ namespace Combat
                     break;
 
                 case WeaponBehavior.ChargeAndRelease:
-                    if (Input.GetMouseButtonDown(0))
+                    if (KeyBindings.Down(GameAction.Attack))
                     {
                         _pressVetoed = RaycastHitsWorldInteractable(stats.range);
                         if (!_pressVetoed)
@@ -878,30 +1128,58 @@ namespace Combat
                             SetCharging(true);
                         }
                     }
-                    else if (_isCharging && Input.GetMouseButton(0))
+                    else if (_isCharging && KeyBindings.Held(GameAction.Attack))
                     {
                         AutoFaceNearestTarget(stats.range);
                     }
-                    else if (Input.GetMouseButtonUp(0) && _isCharging)
+                    else if (KeyBindings.Up(GameAction.Attack) && _isCharging)
                     {
                         SetCharging(false);
                         float fraction = GetChargeFraction(stats);
                         if (fraction >= stats.minChargeFraction)
                         {
                             int scaledDamage = Mathf.Max(1, Mathf.RoundToInt(stats.damage * Mathf.Lerp(0.4f, 1f, fraction)));
+                            BeginAttackWear(selected.itemID);   // 화살이 적에게 맞았을 때만 활이 닳는다
                             if (arrowPrefab != null)
                                 FireArrow(stats, scaledDamage, fraction);
                             else
                                 FireHitscan(stats, scaledDamage);
                             // 활은 쿨다운 대신 당긴 시간만큼(세게 당길수록 오래) 멈칫한다.
                             StartAttackRecovery(stats.chargeTime * fraction);
-                            _inventory.WearSelectedTool();   // 화살 한 발마다 활이 닳는다
                         }
                     }
                     break;
 
                 case WeaponBehavior.Throw:
-                    if (Input.GetMouseButtonDown(0))
+                    if (UsesGrenadeAim(selected.itemID))
+                    {
+                        // 박격포처럼: 첫 클릭 = 조준(떨어질 곳과 날아가는 길이 보인다), 한 번 더 클릭 = 던지기, Esc/우클릭 = 취소
+                        if (!_grenadeAiming)
+                        {
+                            if (KeyBindings.Down(GameAction.Attack))
+                            {
+                                _pressVetoed = RaycastHitsWorldInteractable(stats.range);
+                                if (!_pressVetoed && Time.time >= _nextFireTime)
+                                    BeginGrenadeAim(stats);
+                            }
+                        }
+                        else
+                        {
+                            Vector3 aimTarget = UpdateGrenadeAim(stats);
+                            if (Input.GetMouseButtonDown(1) || Input.GetKeyDown(KeyCode.Escape))
+                                EndGrenadeAim();
+                            else if (KeyBindings.Down(GameAction.Attack))
+                            {
+                                _nextFireTime = Time.time + stats.cooldown;
+                                EndGrenadeAim();
+                                FireGrenade(stats, aimTarget);
+                                PlayAttackAnim("AtkThrow");
+                                StartAttackRecovery(stats.cooldown);
+                                _inventory.RemoveItem(selected, 1);   // 1회용: 던지는 즉시 1개 소모
+                            }
+                        }
+                    }
+                    else if (KeyBindings.Down(GameAction.Attack))
                     {
                         _pressVetoed = RaycastHitsWorldInteractable(stats.range);
                         if (!_pressVetoed && Time.time >= _nextFireTime)
@@ -1036,6 +1314,7 @@ namespace Combat
                 col.enabled = false;
 
             GrenadeProjectile grenade = go.AddComponent<GrenadeProjectile>();
+            grenade.SetArea(stats.area);
             grenade.LaunchVisual(velocity, stats.blastRadius, stats.gasDuration, hitMask, transform);
         }
 
@@ -1082,8 +1361,8 @@ namespace Combat
             {
                 _isFlameActive = true;
                 SetShootingPose(true);
-                if (_remoteWeaponId == ItemIds.Flamethrower && flamethrowerVfxPrefab != null)
-                    StartFlameVfx(stats);
+                if (HasConeVfx(_remoteWeaponId))
+                    StartFlameVfx(stats, _remoteWeaponId);
                 else
                     _flameEffectRoutine = StartCoroutine(FlameEffectRoutine(stats));
             }
@@ -1286,6 +1565,7 @@ namespace Combat
             SetCharging(false);
             StopFlameEffect();
             StopAttackRecovery();
+            EndGrenadeAim();
         }
 
         /// <summary>피격 등으로 공격이 끊길 때: 차징/화염을 멈추고 공격 모션(상체 레이어)도 즉시 끝낸다.</summary>
@@ -1524,6 +1804,7 @@ namespace Combat
 
             ArrowProjectile bullet = Instantiate(bulletPrefab, muzzle, Quaternion.LookRotation(dir));
             bullet.Launch(dir * bulletSpeed, stats.damage, stats.range, hitMask, transform);
+            bullet.HitDamageable = ProjectileWear();
             if (!_remoteView) BulletFired?.Invoke(muzzle, dir * bulletSpeed);
 
             SpawnImpact(muzzle, new Color(1f, 0.85f, 0.4f));
@@ -1562,6 +1843,7 @@ namespace Combat
             ArrowProjectile arrow = Instantiate(arrowPrefab, spawnPos, Quaternion.LookRotation(toTarget));
             Vector3 velocity = toTarget.normalized * speed + Vector3.up * (0.5f * arrow.Gravity * flightTime);
             arrow.Launch(velocity, damage, stats.range * 1.5f, hitMask, transform);
+            arrow.HitDamageable = ProjectileWear();
             ArrowFired?.Invoke(spawnPos, velocity);
         }
 
@@ -1569,10 +1851,19 @@ namespace Combat
         /// 화학 독가스 수류탄: 마우스가 가리키는 지점으로 포물선을 그리며 던진다.
         /// 맞으면 즉시 폭발 피해를 주고, 자리에 독가스 구름을 남긴다.
         /// </summary>
-        private void FireGrenade(WeaponStats stats)
+        private void FireGrenade(WeaponStats stats, Vector3? aimTarget = null)
         {
-            Vector3 spawnPos = transform.position + Vector3.up * 1.3f + transform.forward * 0.4f;
-            Vector3 target = GetMouseAimPoint(stats.range, spawnPos.y);
+            Vector3 target;
+            if (aimTarget.HasValue)
+                target = aimTarget.Value;
+            else
+            {
+                // 조준선이 없는 투척(돌멩이): 커서는 화면 가운데에 묶여 있어 마우스 지점을 쓰면 발밑/뒤쪽 땅으로 날아간다.
+                // 앞쪽의 가까운 적을 노리고, 없으면 카메라가 보는 쪽으로 던진다. 던지기 전에 그쪽으로 몸을 돌린다.
+                target = GetThrowTarget(stats.range, GrenadeSpawnPos().y);
+                FaceDirection(target - transform.position);
+            }
+            Vector3 spawnPos = GrenadeSpawnPos();
             Vector3 toTarget = target - spawnPos;
             if (toTarget.sqrMagnitude < 0.01f)
                 toTarget = transform.forward * (stats.range * 0.5f);
@@ -1595,10 +1886,191 @@ namespace Combat
                 col.enabled = false;
 
             GrenadeProjectile grenade = go.AddComponent<GrenadeProjectile>();
+            grenade.SetArea(stats.area);
             Vector3 velocity = toTarget.normalized * speed + Vector3.up * (0.5f * grenade.Gravity * flightTime);
             grenade.Launch(velocity, stats.damage, stats.blastRadius, stats.gasDuration, stats.gasTickInterval,
                 stats.gasTickDamage, hitMask, transform);
             if (!_remoteView) GrenadeThrown?.Invoke(_activeWeaponId, spawnPos, velocity);
+        }
+
+        // ───────── 수류탄 조준 (박격포식) ─────────
+
+        private const float GrenadeGravity = 9f;   // GrenadeProjectile.gravity 기본값과 같다
+        private bool _grenadeAiming;
+        private LineRenderer _aimArc, _aimRing, _aimRingInner;
+        private static bool _grenadeAimHintShown;
+
+        private static bool UsesGrenadeAim(string id) =>
+            id == ItemIds.ChemicalGasGrenade || id == ItemIds.FragGrenade || id == ItemIds.Molotov || id == ItemIds.SignalFlare;
+
+        private Vector3 GrenadeSpawnPos() => transform.position + Vector3.up * 1.3f + transform.forward * 0.4f;
+
+        /// <summary>
+        /// 돌멩이 조준점: 카메라 앞쪽(좌우 80도 안)의 가장 가까운 적 → 없으면 아주 가까이(4m) 붙은 적 →
+        /// 그것도 없으면 카메라가 보는 수평 방향으로 12m 앞.
+        /// </summary>
+        private Vector3 GetThrowTarget(float range, float height)
+        {
+            Vector3 look = targetCamera != null ? targetCamera.transform.forward : transform.forward;
+            look.y = 0f;
+            look = look.sqrMagnitude > 0.0001f ? look.normalized : transform.forward;
+
+            Damageable front = null, close = null;
+            float frontDist = float.MaxValue, closeDist = float.MaxValue;
+            foreach (Collider col in Physics.OverlapSphere(transform.position, range, hitMask))
+            {
+                if (col.transform.IsChildOf(transform)) continue;
+                Damageable d = col.GetComponentInParent<Damageable>();
+                if (d == null || d.IsDeadOffline) continue;
+                Vector3 to = d.transform.position - transform.position;
+                to.y = 0f;
+                float dist = to.sqrMagnitude;
+                if (dist < 0.01f) continue;
+                if (Vector3.Angle(look, to) <= 80f) { if (dist < frontDist) { frontDist = dist; front = d; } }
+                else if (dist < 16f && dist < closeDist) { closeDist = dist; close = d; }
+            }
+
+            Damageable pick = front != null ? front : close;
+            if (pick != null)
+                return pick.transform.position + Vector3.up * 1f;
+
+            Vector3 point = transform.position + look * Mathf.Min(range, 12f);
+            point.y = height;
+            return point;
+        }
+
+        private void BeginGrenadeAim(WeaponStats stats)
+        {
+            _grenadeAiming = true;
+            EnsureAimVisuals(stats.effectColor);
+            if (!_grenadeAimHintShown)
+            {
+                _grenadeAimHintShown = true;
+                HudToast.Show("한 번 더 클릭하면 던져요 (Esc / 우클릭: 취소)");
+            }
+        }
+
+        private void EndGrenadeAim()
+        {
+            if (!_grenadeAiming && _aimArc == null) return;
+            _grenadeAiming = false;
+            if (_aimArc != null) _aimArc.gameObject.SetActive(false);
+            if (_aimRing != null) _aimRing.gameObject.SetActive(false);
+            if (_aimRingInner != null) _aimRingInner.gameObject.SetActive(false);
+        }
+
+        private LineRenderer MakeAimLine(string name, Color c, float width, bool loop, int points)
+        {
+            var go = new GameObject(name);
+            var lr = go.AddComponent<LineRenderer>();
+            lr.useWorldSpace = true;
+            lr.loop = loop;
+            lr.positionCount = points;
+            lr.widthMultiplier = width;
+            lr.numCapVertices = 4;
+            lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            lr.receiveShadows = false;
+            lr.sharedMaterial = new Material(Shader.Find("Sprites/Default"));
+            lr.startColor = lr.endColor = c;
+            return lr;
+        }
+
+        private void EnsureAimVisuals(Color color)
+        {
+            Color arc = new Color(color.r, color.g, color.b, 0.9f);
+            Color ring = new Color(color.r, color.g, color.b, 0.85f);
+            Color inner = new Color(color.r, color.g, color.b, 0.45f);
+            if (_aimArc == null) _aimArc = MakeAimLine("GrenadeAimArc", arc, 0.07f, false, 2);
+            if (_aimRing == null) _aimRing = MakeAimLine("GrenadeAimRing", ring, 0.12f, true, 48);
+            if (_aimRingInner == null) _aimRingInner = MakeAimLine("GrenadeAimRingInner", inner, 0.08f, true, 48);
+            _aimArc.startColor = _aimArc.endColor = arc;
+            _aimRing.startColor = _aimRing.endColor = ring;
+            _aimRingInner.startColor = _aimRingInner.endColor = inner;
+            _aimArc.gameObject.SetActive(true);
+            _aimRing.gameObject.SetActive(true);
+            _aimRingInner.gameObject.SetActive(true);
+        }
+
+        private void OnDestroy()
+        {
+            if (_aimArc != null) Destroy(_aimArc.gameObject);
+            if (_aimRing != null) Destroy(_aimRing.gameObject);
+            if (_aimRingInner != null) Destroy(_aimRingInner.gameObject);
+        }
+
+        /// <summary>
+        /// 조준 중 매 프레임: 마우스 위치(사거리 안으로 제한)로 던졌을 때의 포물선을 그리고, 떨어질 자리에 폭발 반경 원을 보여 준다.
+        /// 던지는 쪽을 바라보고, 던질 때 쓸 조준점을 돌려준다.
+        /// </summary>
+        private Vector3 UpdateGrenadeAim(WeaponStats stats)
+        {
+            Vector3 spawnPos = GrenadeSpawnPos();
+            Vector3 mouse = GetMouseAimPoint(stats.range * 2f, spawnPos.y);
+
+            // 사거리 밖이면 사거리 끝으로 당긴다
+            Vector3 flat = mouse - transform.position; flat.y = 0f;
+            if (flat.magnitude > stats.range)
+                mouse = new Vector3(transform.position.x, mouse.y, transform.position.z) + flat.normalized * stats.range;
+
+            if (flat.sqrMagnitude > 0.01f)
+                LastTruck.PlayerMove.SetFacing(transform, Quaternion.LookRotation(flat.normalized));   // 던질 쪽을 본다
+
+            Vector3 toTarget = mouse - spawnPos;
+            if (toTarget.sqrMagnitude < 0.01f) toTarget = transform.forward * (stats.range * 0.5f);
+            float flightTime = toTarget.magnitude / stats.throwSpeed;
+            Vector3 vel = toTarget.normalized * stats.throwSpeed + Vector3.up * (0.5f * GrenadeGravity * flightTime);
+
+            // 실제 던졌을 때와 똑같이 날려 보고, 처음 부딪히는 곳에서 멈춘다
+            var pts = new List<Vector3> { spawnPos };
+            Vector3 pos = spawnPos;
+            Vector3 landing = spawnPos;
+            const float dt = 0.04f;
+            for (float t = 0f; t < 5f; t += dt)
+            {
+                vel += Vector3.down * (GrenadeGravity * dt);
+                Vector3 step = vel * dt;
+                float len = step.magnitude;
+                if (len > 0.0001f && Physics.SphereCast(pos, 0.1f, step / len, out RaycastHit hit, len, hitMask, QueryTriggerInteraction.Ignore)
+                    && !hit.collider.transform.IsChildOf(transform))
+                {
+                    landing = hit.point;
+                    pts.Add(hit.point);
+                    break;
+                }
+                pos += step;
+                pts.Add(pos);
+                landing = pos;
+            }
+
+            if (_aimArc != null)
+            {
+                _aimArc.positionCount = pts.Count;
+                _aimArc.SetPositions(pts.ToArray());
+            }
+
+            bool gas = stats.area == GrenadeProjectile.AreaKind.Gas && stats.gasDuration > 0f;
+            float radius = Mathf.Max(0.6f, gas ? stats.blastRadius * 1.4f : stats.blastRadius);
+            float pulse = 1f + 0.06f * Mathf.Sin(Time.time * 6f);
+            DrawAimCircle(_aimRing, landing, radius);
+            DrawAimCircle(_aimRingInner, landing, radius * 0.55f * pulse);
+            return mouse;
+        }
+
+        private static void DrawAimCircle(LineRenderer lr, Vector3 center, float radius)
+        {
+            if (lr == null) return;
+            int n = lr.positionCount;
+            for (int i = 0; i < n; i++)
+            {
+                float a = i / (float)n * Mathf.PI * 2f;
+                Vector3 p = center + new Vector3(Mathf.Cos(a) * radius, 0f, Mathf.Sin(a) * radius);
+                // 바닥을 따라가게 높이를 맞춘다
+                if (Physics.Raycast(p + Vector3.up * 2f, Vector3.down, out RaycastHit h, 6f, ~0, QueryTriggerInteraction.Ignore))
+                    p.y = h.point.y + 0.08f;
+                else
+                    p.y = center.y + 0.08f;
+                lr.SetPosition(i, p);
+            }
         }
 
         private Vector3 GetMouseAimPoint(float range, float fallbackHeight)
@@ -1635,7 +2107,7 @@ namespace Combat
             if (!handEmpty || _fistAttacking)
                 return;
 
-            if (Input.GetMouseButtonDown(0) && Time.time >= _nextFistTime)
+            if (KeyBindings.Down(GameAction.Attack) && Time.time >= _nextFistTime)
             {
                 bool vetoed = RaycastHitsWorldInteractable(fistStrikeRadius);
                 if (!vetoed)
@@ -1693,7 +2165,28 @@ namespace Combat
             if (nearest != null)
             {
                 nearest.TakeDamage(fistDamage, nearestPoint);
+                TryApplyMeleeStun(nearest);   // 복서: 맨손 근접 공격 기절
                 SpawnImpact(nearestPoint, new Color(0.95f, 0.8f, 0.65f));
+            }
+        }
+
+        private LastTruck.CharacterAbilityController _abilityController;
+
+        /// <summary>
+        /// 복서 고유 능력: 근접 공격(맨손 + 근접 무기)이 맞으면 확률적으로 대상을 기절시킨다.
+        /// 확률/시간은 캐릭터 능력(PlayerAbility_Boxer)이 정하고, 다른 캐릭터는 항상 false라 아무 일도 없다.
+        /// </summary>
+        private void TryApplyMeleeStun(Damageable target)
+        {
+            if (target == null) return;
+            if (_abilityController == null)
+                _abilityController = GetComponentInParent<LastTruck.CharacterAbilityController>();
+            if (_abilityController == null) return;
+
+            if (_abilityController.TryGetStun(true, out float stunDuration) && stunDuration > 0f)
+            {
+                target.ApplyStun(stunDuration);
+                LastTruck.AbilityFeedback.Popup(target.transform.position + Vector3.up * 2f, "기절!", LastTruck.AbilityFeedback.BoxerColor, 0.75f);
             }
         }
 
@@ -1735,7 +2228,7 @@ namespace Combat
             if (_playerMove == null)
                 return;
 
-            bool slowed = _isCharging || _isFlameActive;
+            bool slowed = _isCharging || _isFlameActive || _grenadeAiming;
             _playerMove.SetSpeedMultiplier(slowed ? chargingMoveSpeedMultiplier : 1f);
         }
 
@@ -1814,17 +2307,35 @@ namespace Combat
         }
 
         // 화염방사기: 플레이어 앞쪽에 불꽃 프리팹을 붙여 두고, 쏘는 동안 플레이어 방향을 따라간다.
-        private void StartFlameVfx(WeaponStats stats)
+        // 화염방사기(불꽃) / 화학 분무기(초록 독 안개): 같은 뿜어내는 이펙트를 색만 바꿔 쓴다
+        private bool HasConeVfx(string weaponId)
+        {
+            if (weaponId != ItemIds.Flamethrower && weaponId != ItemIds.ChemicalSprayer) return false;
+            return CombatFx.Load("FX_FlameThrower_01") != null || (weaponId == ItemIds.Flamethrower && flamethrowerVfxPrefab != null);
+        }
+
+        private const float ConeVfxLength = 6f;   // Synty 화염방사 이펙트가 닿는 거리(m, 배율 1)
+
+        private void StartFlameVfx(WeaponStats stats, string weaponId)
         {
             if (_flameVfx != null)
                 return;
 
-            _flameVfx = Instantiate(flamethrowerVfxPrefab, transform);
-            _flameVfx.name = "FlamethrowerVFX";
+            bool sprayer = weaponId == ItemIds.ChemicalSprayer;
+            GameObject synty = CombatFx.Load(sprayer ? "FX_FlameThrower_02" : "FX_FlameThrower_01");
+            GameObject prefab = synty != null ? synty : flamethrowerVfxPrefab;
+            if (prefab == null)
+                return;
+
+            _flameVfx = Instantiate(prefab, transform);
+            _flameVfx.name = sprayer ? "SprayerVFX" : "FlamethrowerVFX";
             _flameVfx.transform.localPosition = new Vector3(0f, 1.2f, 0.5f);
             _flameVfx.transform.localRotation = Quaternion.identity;
-            float scale = flamethrowerVfxLength > 0.1f ? Mathf.Max(0.3f, stats.range / flamethrowerVfxLength) : 1f;
+            float length = synty != null ? ConeVfxLength : flamethrowerVfxLength;
+            float scale = length > 0.1f ? Mathf.Max(0.3f, stats.range / length) : 1f;
             _flameVfx.transform.localScale = Vector3.one * scale;
+            if (sprayer && synty != null)
+                CombatFx.Tint(_flameVfx, new Color(0.4f, 0.9f, 0.2f, 0.85f));   // 초록 독 안개
         }
 
         private void StopFlameVfx()
@@ -1884,13 +2395,50 @@ namespace Combat
             dir = dir.sqrMagnitude < 0.0001f ? transform.forward : dir.normalized;
             FaceDirection(dir);
 
+            if (stats.pellets > 1)
+            {
+                // 산탄: 같은 방향 주위로 여러 발이 퍼진다. 한 적이 여러 발을 맞으면 피해가 쌓인다
+                for (int i = 0; i < stats.pellets; i++)
+                {
+                    Vector2 r = Random.insideUnitCircle * (stats.spreadAngle * 0.5f);
+                    Vector3 d = Quaternion.AngleAxis(r.x, Vector3.up) * Quaternion.AngleAxis(r.y * 0.35f, transform.right) * dir;
+                    FireRay(muzzle, d, stats, damage);
+                }
+                return;
+            }
+            if (stats.pierce)
+            {
+                // 관통: 일직선 위의 적을 모두 맞히고 단단한 지형에서 멈춘다
+                Vector3 end = muzzle + dir * stats.range;
+                RaycastHit[] hits = Physics.RaycastAll(muzzle, dir, stats.range, hitMask, QueryTriggerInteraction.Ignore);
+                System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+                var done = new HashSet<Damageable>();
+                foreach (RaycastHit h in hits)
+                {
+                    if (h.collider.transform.IsChildOf(transform)) continue;
+                    Damageable t = h.collider.GetComponentInParent<Damageable>();
+                    if (t == null) { end = h.point; SpawnBulletHit(h.point, h.normal); break; }
+                    if (done.Add(t)) { t.TakeDamage(damage, h.point); WearOnHit(); SpawnBulletHit(h.point, h.normal); }
+                }
+                SpawnTracer(muzzle, end, stats.effectColor);
+                return;
+            }
+
+            FireRay(muzzle, dir, stats, damage);
+        }
+
+        private void FireRay(Vector3 muzzle, Vector3 dir, WeaponStats stats, int damage)
+        {
             Vector3 endPoint;
             if (Physics.Raycast(muzzle, dir, out RaycastHit hit, stats.range, hitMask))
             {
                 endPoint = hit.point;
                 Damageable target = hit.collider.GetComponentInParent<Damageable>();
                 if (target != null)
+                {
                     target.TakeDamage(damage, hit.point);
+                    WearOnHit();
+                }
 
                 SpawnBulletHit(hit.point, hit.normal);
             }
@@ -1905,6 +2453,9 @@ namespace Combat
         /// <summary>
         /// 마체테: 전방 부채꼴 안에서 가장 가까운 적 최대 1명에게만 피해를 준다.
         /// </summary>
+        /// <summary>근접 히트스톱 시간: 무거운(피해가 큰) 무기일수록 길게 (0.05~0.11초).</summary>
+        private static float MeleeHitStop(WeaponStats stats) => Mathf.Lerp(0.05f, 0.11f, Mathf.Clamp01(stats.damage / 45f));
+
         private void FireMeleeArc(WeaponStats stats)
         {
             Vector3 origin = transform.position + Vector3.up * 1f;
@@ -1913,11 +2464,12 @@ namespace Combat
             Damageable nearest = null;
             Vector3 nearestPoint = origin;
             float nearestDist = float.MaxValue;
+            HashSet<Damageable> cleaved = stats.cleave ? new HashSet<Damageable>() : null;
 
             foreach (Collider col in hits)
             {
                 Damageable d = col.GetComponentInParent<Damageable>();
-                if (d == null)
+                if (d == null || col.transform.IsChildOf(transform))
                     continue;
 
                 Vector3 toTarget = col.transform.position - transform.position;
@@ -1925,6 +2477,17 @@ namespace Combat
                 if (toTarget.sqrMagnitude > 0.0001f &&
                     Vector3.Angle(transform.forward, toTarget.normalized) > stats.coneAngle * 0.5f)
                     continue;
+
+                if (cleaved != null)
+                {
+                    // 휘두르기: 부채꼴 안의 적을 모두 벤다
+                    if (!cleaved.Add(d)) continue;
+                    Vector3 p = col.ClosestPoint(origin);
+                    d.TakeDamage(stats.damage, p);
+                    WearOnHit();
+                    SpawnMeleeHit(p, stats.effectColor);
+                    continue;
+                }
 
                 float dist = (col.transform.position - transform.position).sqrMagnitude;
                 if (dist < nearestDist)
@@ -1935,18 +2498,32 @@ namespace Combat
                 }
             }
 
+            if (cleaved != null)
+            {
+                if (cleaved.Count > 0)
+                {
+                    Combat.CameraShake.Shake(0.18f + 0.05f * Mathf.Min(cleaved.Count, 4));
+                    // 여러 마리를 베면 조금 더 길게 걸린다
+                    foreach (Damageable d in cleaved) HitFeel.HitStop(gameObject, d.gameObject, MeleeHitStop(stats) + 0.015f * Mathf.Min(cleaved.Count - 1, 3));
+                }
+                return;
+            }
+
             if (nearest != null)
             {
                 nearest.TakeDamage(stats.damage, nearestPoint);
+                TryApplyMeleeStun(nearest);   // 복서: 근접 무기 기절
+                WearOnHit();
                 SpawnMeleeHit(nearestPoint, stats.effectColor);
-                Combat.CameraShake.Shake(0.1f);
+                Combat.CameraShake.Shake(0.13f + Mathf.Clamp01(stats.damage / 60f) * 0.12f);
+                HitFeel.HitStop(gameObject, nearest.gameObject, MeleeHitStop(stats));   // 맞는 순간 "탁" 걸리는 느낌
             }
         }
 
         /// <summary>
         /// 화염방사기: 전방 부채꼴 범위 안의 모든 적에게 동시에 피해를 준다.
         /// </summary>
-        private void FireCone(WeaponStats stats)
+        private bool FireCone(WeaponStats stats)
         {
             Vector3 origin = transform.position + Vector3.up * 1.2f;
             Collider[] hits = Physics.OverlapSphere(origin, stats.range, hitMask);
@@ -1968,6 +2545,7 @@ namespace Combat
                 d.TakeDamage(stats.damage, col.ClosestPoint(origin));
                 damaged.Add(d);
             }
+            return damaged.Count > 0;
         }
 
         private static bool IsWorldInteractable(Collider collider)

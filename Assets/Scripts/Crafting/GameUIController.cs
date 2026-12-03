@@ -113,15 +113,27 @@ private int _withdrawMax;
             public RecipeData viaRecipe;
         }
 
-        public bool IsPopupOpen => _popupRoot != null && _popupRoot.activeSelf;
+        /// <summary>게임 입력을 막아야 하는 창이 열려 있는가: 이 컨트롤러의 창(트럭 창 등) 또는 ESC 설정 메뉴.
+        /// 다른 스크립트(공격/채집/이동 등)는 이것만 보면 된다.</summary>
+        public bool IsPopupOpen => IsOwnPopupOpen || LastTruck.SettingsMenu.IsOpen || LastTruck.TutorialDirector.IsBlockingInput || LastTruck.WorldMapView.IsBlockingInput;
+        /// <summary>이 컨트롤러가 띄운 창(트럭 창/시설/파우치 등)이 열려 있는가 (설정 메뉴 제외).</summary>
+        public bool IsOwnPopupOpen => _popupRoot != null && _popupRoot.activeSelf;
+        /// <summary>가죽 파우치 배낭 창이 열려 있는가.</summary>
+        public bool IsPouchOpen => IsOwnPopupOpen && _activePouch != null;
 
         private GameObject _truckHint;
+
+        /// <summary>"[Tab] 트럭 거점" 안내가 지금 화면에 떠 있는가 (트럭 체력 막대가 안내와 겹치지 않게 피하는 데 쓴다).</summary>
+        public bool TruckHintVisible => _truckHint != null && _truckHint.activeSelf;
 
         /// <summary>트럭 근처에서 "[Tab] 트럭 거점" 안내를 트럭 위쪽(월드 좌표)에 띄운다.</summary>
         public void SetTruckHint(bool show, Vector3 worldAnchor)
         {
             // 원형 메뉴나 트럭 창이 열려 있으면 숨긴다 (uGUI 안내가 UI Toolkit 메뉴 위에 그려져 가렸다)
-            if (LastTruck.TruckRadialMenu.IsOpen || IsPopupOpen)
+            if (LastTruck.TruckRadialMenu.IsOpen || IsOwnPopupOpen)
+                show = false;
+            // ESC 설정 메뉴 / 나가기 확인 / 시스템 팝업이 떠 있을 때도 숨긴다
+            if (LastTruck.SettingsMenu.IsOpen || (LastTruck.Networking.SystemUI.Instance != null && LastTruck.Networking.SystemUI.Instance.IsPopupVisible))
                 show = false;
             Camera cam = Camera.main;
             Vector3 screen = Vector3.zero;
@@ -158,7 +170,8 @@ private int _withdrawMax;
                 CraftUI.Img(key, CraftUI.Round, new Color(0.96f, 0.75f, 0.35f, 1f));
                 RectTransform keyText = CraftUI.Mk("Text", key);
                 CraftUI.Stretch(keyText);
-                CraftUI.Txt(keyText, "Tab", 20, FontStyle.Bold, new Color(0.18f, 0.12f, 0.06f), TextAnchor.MiddleCenter);
+                CraftUI.Txt(keyText, KeyBindings.DisplayName(KeyBindings.Get(GameAction.Inventory)), 20, FontStyle.Bold,   // 설정 창에서 바꾼 인벤토리 키
+                    new Color(0.18f, 0.12f, 0.06f), TextAnchor.MiddleCenter);
 
                 // UI 스킨이 있으면 나무 판 + 단추 모양으로 (금색 링은 숨긴다)
                 var skin = LastTruck.LastTruckUiSkin.Get();
@@ -193,7 +206,8 @@ private int _withdrawMax;
             {
                 // 화면 밖으로 나가지 않게 가둔다 (오버레이 캔버스에서는 position이 화면 픽셀)
                 float x = Mathf.Clamp(screen.x, 180f, Screen.width - 180f);
-                float y = Mathf.Clamp(screen.y, 20f, Screen.height - 90f);
+                // 위쪽은 낮/밤 판과 목표 배너가 있는 자리라 그 아래로 가둔다
+                float y = Mathf.Clamp(screen.y, 20f, Screen.height - Screen.height * 0.26f);
                 _truckHint.transform.position = new Vector3(x, y, 0f);
             }
         }
@@ -263,7 +277,7 @@ private int _withdrawMax;
             _activePlayer = player;
             _selectedRecipe = null;
             _craftingPanelOpen = false;
-            _truckProcessingPanelOpen = false; _truckUpgradeOpen = false;
+            _truckProcessingPanelOpen = false; _truckUpgradeOpen = false; _truckAchievementsOpen = false;
             ShowPopup($"{facility.InteractLabel} 가공", BuildFacilityContent);
         }
 
@@ -275,7 +289,7 @@ public void OpenPouchPanel(PouchInventory pouch, PlayerInventory player)
             _activePlayer = player;
             _selectedRecipe = null;
             _craftingPanelOpen = false;
-            _truckProcessingPanelOpen = false; _truckUpgradeOpen = false;
+            _truckProcessingPanelOpen = false; _truckUpgradeOpen = false; _truckAchievementsOpen = false;
             _truckCodexOpen = false;
             _codexSelectedItem = null;
             _withdrawItem = null;
@@ -292,7 +306,7 @@ public void OpenPouchPanel(PouchInventory pouch, PlayerInventory player)
             _truckCodexOpen = false;
             _codexSelectedItem = null;
             _craftingPanelOpen = false;
-            _truckProcessingPanelOpen = false; _truckUpgradeOpen = false;
+            _truckProcessingPanelOpen = false; _truckUpgradeOpen = false; _truckAchievementsOpen = false;
             _withdrawItem = null;
             ShowPopup("트럭 거점", BuildTruckContent);
         }
@@ -313,7 +327,7 @@ public void OpenPouchPanel(PouchInventory pouch, PlayerInventory player)
             _truckCodexOpen = false;
             _codexSelectedItem = null;
             _craftingPanelOpen = true;
-            _truckProcessingPanelOpen = false; _truckUpgradeOpen = false;
+            _truckProcessingPanelOpen = false; _truckUpgradeOpen = false; _truckAchievementsOpen = false;
             _selectedRecipe = null;
             ShowPopup("제작", BuildTruckContent);
         }
@@ -342,7 +356,7 @@ public void OpenPouchPanel(PouchInventory pouch, PlayerInventory player)
             _truckCodexOpen = false;
             _codexSelectedItem = null;
             _craftingPanelOpen = false;
-            _truckProcessingPanelOpen = true; _truckUpgradeOpen = false;
+            _truckProcessingPanelOpen = true; _truckUpgradeOpen = false; _truckAchievementsOpen = false;
             _selectedRecipe = null;
             ShowPopup("트럭 거점", BuildTruckContent);
         }
@@ -361,7 +375,7 @@ public void OpenPouchPanel(PouchInventory pouch, PlayerInventory player)
             _activePlayer = playerInventory;
             _activeFacility = null;
             _craftingPanelOpen = false;
-            _truckProcessingPanelOpen = false; _truckUpgradeOpen = false;
+            _truckProcessingPanelOpen = false; _truckUpgradeOpen = false; _truckAchievementsOpen = false;
             _truckCodexOpen = true;
             _codexSelectedItem = null;
             _codexFromCraft = false;
@@ -387,7 +401,7 @@ public void OpenPouchPanel(PouchInventory pouch, PlayerInventory player)
             _codexSelectedItem = null;
             _truckCodexOpen = false;
             _craftingPanelOpen = false;
-            _truckProcessingPanelOpen = false; _truckUpgradeOpen = false;
+            _truckProcessingPanelOpen = false; _truckUpgradeOpen = false; _truckAchievementsOpen = false;
             _withdrawItem = null;
             _activePouch = null;
             _codexFromCraft = false;
@@ -446,21 +460,26 @@ private void ShowPopup(string title, System.Action builder)
         }
 
         // ---------- 팝업 오른쪽 책갈피 탭 (트럭 거점 / 제작 / 가공 / 도감) ----------
-        private static readonly string[] TruckTabLabels = { "보관함", "제작", "가공", "도감", "강화" };
+        private static readonly string[] TruckTabLabels = { "보관함", "제작", "가공", "도감", "강화", "도전과제" };
+        // 책갈피가 위에서부터 놓이는 순서: 도전과제(5번)는 도감 바로 아래에 둔다 (번호는 원형 메뉴와 맞추려고 그대로 둔다)
+        private static readonly int[] TruckTabOrder = { 0, 1, 2, 3, 5, 4 };
+        private bool _truckAchievementsOpen;
         // 책갈피/원형 메뉴에 쓰는 그림 이름 (Resources/UI/Icons)
-        public static readonly string[] TabIconNames = { "crate", "hammer", "gear", "book", "upgrade" };
+        public static readonly string[] TabIconNames = { "crate", "hammer", "gear", "book", "upgrade", "medal" };
         private static readonly Color[] TruckTabColors =
         {
             new Color(0.50f, 0.74f, 0.96f), new Color(0.96f, 0.78f, 0.40f),
             new Color(0.96f, 0.55f, 0.50f), new Color(0.70f, 0.62f, 0.96f),
             new Color(0.52f, 0.86f, 0.62f),
+            new Color(1f, 0.8f, 0.34f),
         };
         private GameObject _truckTabs;
-        private readonly RectTransform[] _truckTabRoots = new RectTransform[5];
-        private readonly Image[] _truckTabBgs = new Image[5];
+        private readonly RectTransform[] _truckTabRoots = new RectTransform[6];
+        private readonly Image[] _truckTabBgs = new Image[6];
 
         private int CurrentTruckTab()
         {
+            if (_truckAchievementsOpen) return 5;
             if (_truckUpgradeOpen) return 4;
             if (_truckCodexOpen) return 3;
             if (_truckProcessingPanelOpen) return 2;
@@ -482,7 +501,7 @@ private void ShowPopup(string title, System.Action builder)
             {
                 case 0:
                     _craftingPanelOpen = false;
-                    _truckProcessingPanelOpen = false; _truckUpgradeOpen = false;
+                    _truckProcessingPanelOpen = false; _truckUpgradeOpen = false; _truckAchievementsOpen = false;
                     _truckCodexOpen = false;
                     _selectedRecipe = null;
                     _codexSelectedItem = null;
@@ -502,6 +521,7 @@ private void ShowPopup(string title, System.Action builder)
                     break;
                 case 3: OpenJournal(); break;
                 case 4: OpenTruckUpgradePanel(); break;
+                case 5: OpenTruckAchievementsPanel(); break;
             }
         }
 
@@ -575,7 +595,7 @@ private void ShowPopup(string title, System.Action builder)
                     RectTransform root = CraftUI.Mk("Tab_" + TruckTabLabels[i], holder);
                     root.anchorMin = root.anchorMax = new Vector2(0f, 1f);
                     root.pivot = new Vector2(0f, 1f);
-                    root.anchoredPosition = new Vector2(-6f, -(96f + i * 78f));
+                    root.anchoredPosition = new Vector2(-6f, -(96f + System.Array.IndexOf(TruckTabOrder, i) * 78f));
                     root.sizeDelta = new Vector2(104f, 66f);
 
                     // 위쪽 모서리가 둥근 탭 스프라이트를 시계 방향으로 90도 돌려 '오른쪽이 둥근' 책갈피로 쓴다
@@ -649,7 +669,7 @@ private void ShowPopup(string title, System.Action builder)
         private Vector2 PopupSizeForState()
         {
             if (_truckCodexOpen) return new Vector2(1400f, 860f);
-            if (_craftingPanelOpen || _truckProcessingPanelOpen || _truckUpgradeOpen) return new Vector2(1200f, 780f);
+            if (_craftingPanelOpen || _truckProcessingPanelOpen || _truckUpgradeOpen || _truckAchievementsOpen) return new Vector2(1200f, 780f);
             if (_activeFacility != null) return new Vector2(1060f, 700f);
             if (_activeTruck != null) return new Vector2(1100f, 780f);
             return new Vector2(560f, 640f);
@@ -693,14 +713,14 @@ private void ShowPopup(string title, System.Action builder)
             UpdatePopupToast();
 
             // 창이 다른 경로로 닫혔으면 UI Toolkit 보관함 창도 같이 닫는다
-            if (_storageToolkitActive && !IsPopupOpen)
+            if (_storageToolkitActive && !IsOwnPopupOpen)
                 HideStorageToolkit();
 
             if (!_truckViewDirty)
                 return;
             _truckViewDirty = false;
 
-            if (!IsPopupOpen || _activeTruck == null || _lastPopupBuilder == null)
+            if (!IsOwnPopupOpen || _activeTruck == null || _lastPopupBuilder == null)
                 return;
             if (_lastPopupBuilder != (System.Action)BuildTruckContent)
                 return;
@@ -759,7 +779,10 @@ private void ShowPopup(string title, System.Action builder)
             }
             else if (_activePouch != null && !empty)
             {
-                TransferItem(playerInventory.Inventory, _activePouch.Inventory, slot.item, slot.count, slot.CurrentDurability);
+                if (slot.item.itemID == ItemIds.LeatherPouchBackpack)
+                    LastTruck.HudToast.Show("배낭을 배낭 안에 넣을 수는 없어요");
+                else
+                    TransferItem(playerInventory.Inventory, _activePouch.Inventory, slot.item, slot.count, slot.CurrentDurability);
                 ShowPopup("가죽 파우치", BuildPouchContent);
             }
             else
@@ -859,6 +882,7 @@ private void ShowPopup(string title, System.Action builder)
             m.accent = TruckCodexView.CategoryColors[(int)_activeFacility.FacilityType % TruckCodexView.CategoryColors.Length];
             m.listTitle = "가공할 재료를 선택하세요";
             m.listHint = "재료를 고른 뒤 오른쪽의 '가공하기'를 누르세요";
+            CharacterAbilityController facilityAbility = _activePlayer != null ? _activePlayer.GetComponent<CharacterAbilityController>() : null;   // 요리사 등 재료 할인
 
             foreach (RecipeData recipe in _activeFacility.Recipes)
             {
@@ -873,7 +897,9 @@ private void ShowPopup(string title, System.Action builder)
                     output = recipe.output.item,
                     inCount = recipe.inputs[0].count,
                     outCount = recipe.output.count,
-                    can = _activePlayer != null && _activePlayer.HasIngredients(recipe),
+                    can = _activePlayer != null && _activePlayer.HasIngredients(recipe, facilityAbility),
+                    discounted = facilityAbility != null && facilityAbility.HasCraftingDiscount(recipe),
+                    ingredientText = TruckFacilities.CostText(recipe, facilityAbility),
                     selected = !processing && _selectedRecipe == recipe,
                     onClick = () =>
                     {
@@ -889,10 +915,11 @@ private void ShowPopup(string title, System.Action builder)
             if (shown != null && shown.inputs != null && shown.inputs.Count > 0 && shown.inputs[0] != null)
             {
                 ItemData inItem = shown.inputs[0].item;
-                int need = shown.inputs[0].count;
+                int need = TruckFacilities.CostFor(shown, facilityAbility).Count > 0 ? TruckFacilities.CostFor(shown, facilityAbility)[0].count : shown.inputs[0].count;
                 int have = _activePlayer != null && inItem != null ? _activePlayer.GetItemCount(inItem) : 0;
                 m.inItem = inItem;
                 m.inText = have + "/" + need;
+                m.discountBadge = DiscountBadge(shown, facilityAbility);
             }
             else
             {
@@ -909,7 +936,7 @@ private void ShowPopup(string title, System.Action builder)
                 m.outText = "-";
             }
 
-            bool canProcess = shown != null && !processing && _activePlayer != null && _activePlayer.HasIngredients(shown);
+            bool canProcess = shown != null && !processing && _activePlayer != null && _activePlayer.HasIngredients(shown, facilityAbility);
             if (processing)
             {
                 m.timerText = Mathf.Max(0f, job.remaining).ToString("0.0") + "초";
@@ -918,7 +945,7 @@ private void ShowPopup(string title, System.Action builder)
             }
             else
             {
-                m.timerText = shown != null ? shown.processingSeconds.ToString("0.#") + "초" : "-";
+                m.timerText = shown != null ? GetFinalProcessingSeconds(shown).ToString("0.#") + "초" : "-";
                 m.statusText = shown != null ? "" : "재료를 선택하세요";
             }
             m.buttonLabel = processing ? "가공 중" : "가공하기";
@@ -1300,7 +1327,7 @@ private void CreatePouchWithdrawPrompt(RectTransform parent, PouchInventory pouc
             if (recipe == null || facility == null || _activePlayer == null || _facilityJobs.ContainsKey(facility))
                 return;
 
-            if (!_activePlayer.HasIngredients(recipe))
+            if (!_activePlayer.HasIngredients(recipe, _activePlayer.GetComponent<CharacterAbilityController>()))
             {
                 Debug.LogWarning("재료가 부족합니다.");
                 return;
@@ -1318,7 +1345,9 @@ private void CreatePouchWithdrawPrompt(RectTransform parent, PouchInventory pouc
                 return;
             }
 
-            var job = new FacilityJob { recipe = recipe, remaining = recipe.processingSeconds, total = recipe.processingSeconds };
+            // 대장장이/과학자 가공 시간 감소 (트럭 가공과 같은 규칙)
+            float seconds = GetFinalProcessingSeconds(recipe);
+            var job = new FacilityJob { recipe = recipe, remaining = seconds, total = seconds };
             _facilityJobs[facility] = job;
             ShowPopup($"{facility.InteractLabel} 가공", BuildFacilityContent);
             StartCoroutine(FacilityProcessRoutine(facility, player, recipe, job));
@@ -1330,9 +1359,9 @@ private void CreatePouchWithdrawPrompt(RectTransform parent, PouchInventory pouc
             {
                 yield return null;
                 job.remaining -= Time.deltaTime;
-                if (_activeFacility == facility && IsPopupOpen && _storageToolkitActive && _storageView != null)
+                if (_activeFacility == facility && IsOwnPopupOpen && _storageToolkitActive && _storageView != null)
                     _storageView.SetFacilityProgress($"{Mathf.Max(0f, job.remaining):0.0}초", job.total > 0.01f ? 1f - Mathf.Clamp01(job.remaining / job.total) : 0f);
-                if (_activeFacility == facility && IsPopupOpen && _facilityCountdownText != null)
+                if (_activeFacility == facility && IsOwnPopupOpen && _facilityCountdownText != null)
                 {
                     _facilityCountdownText.text = $"{Mathf.Max(0f, job.remaining):0.0}초";
                     if (_facilityRefs != null && job.total > 0.01f)
@@ -1348,7 +1377,7 @@ private void CreatePouchWithdrawPrompt(RectTransform parent, PouchInventory pouc
 
             RefreshPlayerInventoryUI();
 
-            if (_activeFacility == facility && IsPopupOpen)
+            if (_activeFacility == facility && IsOwnPopupOpen)
                 ShowPopup($"{facility.InteractLabel} 가공", BuildFacilityContent);
         }
 
@@ -1356,6 +1385,12 @@ private void CreatePouchWithdrawPrompt(RectTransform parent, PouchInventory pouc
         {
             if (_activeTruck == null)
                 return;
+
+            if (_truckAchievementsOpen)
+            {
+                BuildTruckAchievementsPanel();
+                return;
+            }
 
             if (_truckUpgradeOpen)
             {
@@ -1823,7 +1858,7 @@ private void CreatePouchWithdrawPrompt(RectTransform parent, PouchInventory pouc
             CreateSmallActionButton(tabRow, "← 뒤로", new Color(0.3f, 0.3f, 0.35f), () =>
             {
                 
-            _truckProcessingPanelOpen = false; _truckUpgradeOpen = false;
+            _truckProcessingPanelOpen = false; _truckUpgradeOpen = false; _truckAchievementsOpen = false;
             _craftingPanelOpen = false;
                 _selectedRecipe = null;
                 ShowPopup("트럭 거점", BuildTruckContent);
@@ -1874,8 +1909,11 @@ private void CreatePouchWithdrawPrompt(RectTransform parent, PouchInventory pouc
 
         private readonly TruckProcessingLocal _localProcessing = new TruckProcessingLocal();
         private int _seenLocalRevision = -1;
-        private RecipeData _selectedProcessRecipe;     // 왼쪽 목록에서 고른 가공 재료 (빈 칸을 누르면 여기에 넣는다)
+        private RecipeData _selectedProcessRecipe;     // (예전 uGUI 화면용) 왼쪽 목록에서 고른 가공 재료 (빈 칸을 누르면 여기에 넣는다)
         private FacilityType _selectedProcessFacility;
+        private ItemData _processPickItem;             // 새 가공 화면: 아이템 하나로 만들 수 있는 가공법이 여러 개일 때 고르는 중인 아이템
+        private int _procFocus = -1;   // 큰 가공 화면에 보여 주는 칸 번호
+        private readonly float[] _procPlacedAt = new float[TruckFacilities.MaxSlots];   // 칸별로 방금 넣은 시각 (재료가 톡 들어가는 연출용)
 
         private static int FacilitySlotOf(FacilityType type) => TruckFacilities.IndexOf(type);
 
@@ -1907,6 +1945,14 @@ private void CreatePouchWithdrawPrompt(RectTransform parent, PouchInventory pouc
         }
 
         private int ProcRevision => NetworkProcessing ? LastTruck.Networking.NetworkTruckProcessing.Instance.StateRevision : _localProcessing.Revision;
+
+        /// <summary>고유 능력으로 재료가 줄면 배지 문구(능력 이름만), 아니면 null.</summary>
+        private static string DiscountBadge(RecipeData recipe, CharacterAbilityController ability)
+        {
+            int[] saved = TruckFacilities.Savings(recipe, ability);
+            if (saved == null || ability == null || ability.CurrentAbility == null) return null;
+            return ability.CurrentAbility.AbilityTitle;
+        }
 
         // 대장장이 능력 반영 최종 가공 시간
         private float GetFinalProcessingSeconds(RecipeData recipe)
@@ -1942,6 +1988,7 @@ private void CreatePouchWithdrawPrompt(RectTransform parent, PouchInventory pouc
             {
                 _selectedProcessFacility = _truckProcessingFacility;
                 _selectedProcessRecipe = null;
+                _processPickItem = null;
             }
 
             FacilityType fac = _truckProcessingFacility;
@@ -1975,13 +2022,16 @@ private void CreatePouchWithdrawPrompt(RectTransform parent, PouchInventory pouc
                     {
                         if (_truckProcessingFacility == cap) return;
                         _truckProcessingFacility = cap;
+                        _procFocus = -1;
                         _truckProcessMessage = null;
                         ShowPopup("트럭 거점", BuildTruckContent);
                     },
                 });
             }
 
-            // 가공 재료 카드 (고른 재료는 강조)
+            // 가공 재료 카드 (고른 재료는 강조). 요리사 등 재료 할인은 내 캐릭터 능력 기준
+            CharacterAbilityController processAbility = LastTruck.Networking.LocalPlayerLookup.AbilityController;
+            m.discountBadge = DiscountBadge(_selectedProcessRecipe, processAbility);
             foreach (RecipeData recipe in catalog.GetRecipesForFacility(fac))
             {
                 if (recipe == null || recipe.inputs == null || recipe.inputs.Count == 0 ||
@@ -1995,7 +2045,9 @@ private void CreatePouchWithdrawPrompt(RectTransform parent, PouchInventory pouc
                     output = recipe.output.item,
                     inCount = recipe.inputs[0].count,
                     outCount = recipe.output.count,
-                    can = truckInv != null && truckInv.HasIngredients(recipe),
+                    can = truckInv != null && truckInv.HasIngredients(recipe, processAbility),
+                    discounted = processAbility != null && processAbility.HasCraftingDiscount(recipe),
+                    ingredientText = TruckFacilities.CostText(recipe, processAbility),
                     selected = _selectedProcessRecipe == recipe,
                     onClick = () =>
                     {
@@ -2006,19 +2058,103 @@ private void CreatePouchWithdrawPrompt(RectTransform parent, PouchInventory pouc
                 });
             }
 
+            // ── 새 가공 화면: 왼쪽 = 가진 아이템 (트럭 보관함 + 내 인벤토리), 누르면 바로 가공 칸에 들어간다 ──
+            m.facility = fac;
+            var byInput = new Dictionary<ItemData, List<RecipeData>>();
+            foreach (RecipeData r in catalog.GetRecipesForFacility(fac))
+            {
+                if (r == null || r.inputs == null || r.inputs.Count == 0 || r.inputs[0] == null || r.inputs[0].item == null || r.output == null) continue;
+                ItemData key = r.inputs[0].item;
+                if (!byInput.TryGetValue(key, out List<RecipeData> list)) { list = new List<RecipeData>(); byInput[key] = list; }
+                list.Add(r);
+            }
+            var ownedCount = new Dictionary<ItemData, int>();
+            var ownedOrder = new List<ItemData>();
+            if (truckInv != null)
+            {
+                AddOwnedItems(truckInv.Slots, ownedCount, ownedOrder);
+                PlayerInventory bag = truckInv.Bag;   // 클라이언트는 호스트가 대신 처리하므로 내 인벤토리를 재료로 쓰지 않는다 (null)
+                if (bag != null) AddOwnedItems(bag.Slots, ownedCount, ownedOrder);
+            }
+            m.owned = new List<TruckProcessView.OwnedInfo>();
+            var rest = new List<TruckProcessView.OwnedInfo>();
+            foreach (ItemData it in ownedOrder)
+            {
+                if (it == null || TruckFacilities.IsFacilityItem(it)) continue;   // 설비 아이템은 재료가 아니다
+                ItemData captured = it;
+                bool can = byInput.ContainsKey(it);
+                if (!can) continue;   // 이 설비로 가공할 수 있는 아이템만 보여 준다
+                var info = new TruckProcessView.OwnedInfo
+                {
+                    item = it,
+                    count = ownedCount[it],
+                    canProcess = can,
+                    onClick = can ? (System.Action)(() => OnProcessOwnedClicked(captured)) : null,
+                };
+                (can ? m.owned : rest).Add(info);   // 가공할 수 있는 것을 먼저
+            }
+            m.owned.AddRange(rest);
+
+            // 가공법이 여러 개인 아이템(예: 고기 → 스테이크 / 든든한 스튜)은 고르는 화면
+            if (_processPickItem != null && byInput.TryGetValue(_processPickItem, out List<RecipeData> pickRecipes))
+            {
+                m.pickTitle = _processPickItem.itemName;
+                m.pickCards = new List<TruckProcessView.CardInfo>();
+                foreach (RecipeData r in pickRecipes)
+                {
+                    RecipeData cap = r;
+                    m.pickCards.Add(new TruckProcessView.CardInfo
+                    {
+                        input = r.inputs[0].item,
+                        output = r.output.item,
+                        inCount = r.inputs[0].count,
+                        outCount = r.output.count,
+                        can = truckInv != null && truckInv.HasIngredients(r, processAbility),
+                        discounted = processAbility != null && processAbility.HasCraftingDiscount(r),
+                        ingredientText = TruckFacilities.CostText(r, processAbility),
+                        onClick = () => { _processPickItem = null; PlaceAuto(cap); },
+                    });
+                }
+                m.onPickBack = () => { _processPickItem = null; ShowPopup("트럭 거점", BuildTruckContent); };
+            }
+            else _processPickItem = null;
+
             // 칸
-            m.slotHeader = "가공 칸 " + slotCount + " / " + TruckFacilities.MaxSlots;
+            m.slotHeader = "가공 칸 " + slotCount + "개 (최대 " + TruckFacilities.MaxSlots + "칸) · 칸당 " + TruckProcessingLocal.MaxPerSlot + "개";
             m.slotHint = _selectedProcessRecipe != null
                 ? "선택: " + _selectedProcessRecipe.GetDisplayName() + "  →  칸을 누를 때마다 1개씩 넣습니다 (같은 재료 칸에 쌓임)"
-                : "왼쪽에서 가공할 재료를 고르세요. 완료된 칸을 누르면 결과물을 받고, 재료 선택 없이 가공 중인 칸을 누르면 재료를 돌려받습니다.";
+                : "왼쪽에서 아이템을 누르면 빈 칸에 들어가요. 아래 칸을 누르면 그 칸의 가공 모습이 크게 나오고, 거기서 받기/취소를 할 수 있어요.";
             m.slots = new List<TruckProcessView.SlotInfo>();
             for (int i = 0; i < slotCount; i++)
             {
                 int slotIndex = i;
                 ProcessSlotView sv = ProcSlot(fac, i);
-                var info = new TruckProcessView.SlotInfo { onClick = () => OnProcessSlotClicked(slotIndex) };
+                var info = new TruckProcessView.SlotInfo
+                {
+                    onClick = () => OnProcessSlotClicked(slotIndex),
+                    onFocus = () => OnProcessTileClicked(slotIndex),
+                };
                 info.queued = sv.queued;
                 info.readyCount = sv.readyCount;
+                if (!sv.IsEmpty && sv.recipe.output != null && sv.recipe.output.item != null)
+                {
+                    info.outCount = Mathf.Max(1, sv.recipe.output.count);
+                    info.outName = sv.recipe.output.item.itemName;
+                }
+                if (!sv.IsEmpty && sv.recipe.inputs != null && sv.recipe.inputs.Count > 0 && sv.recipe.inputs[0] != null && sv.recipe.inputs[0].item != null)
+                {
+                    info.inItem = sv.recipe.inputs[0].item;
+                    info.inCount = Mathf.Max(1, sv.recipe.inputs[0].count);
+                    info.inName = info.inItem.itemName;
+                }
+                if (!sv.IsEmpty)
+                {
+                    FacilityType capFac = fac;
+                    info.onCancel = sv.IsBusy ? (System.Action)(() => { _truckProcessMessage = null; CancelProcessSlot(capFac, slotIndex, ProcSlot(capFac, slotIndex)); }) : null;
+                    info.onClaim = sv.ready ? (System.Action)(() => { _truckProcessMessage = null; ClaimProcessSlot(capFac, slotIndex, ProcSlot(capFac, slotIndex)); }) : null;
+                }
+                info.fresh = Time.unscaledTime - _procPlacedAt[Mathf.Clamp(i, 0, _procPlacedAt.Length - 1)] < 0.7f;
+                if (sv.ready) m.readyTotal++;
                 info.sameSelected = !sv.IsEmpty && _selectedProcessRecipe != null && sv.recipe == _selectedProcessRecipe;
                 if (sv.IsEmpty)
                 {
@@ -2040,6 +2176,17 @@ private void CreatePouchWithdrawPrompt(RectTransform parent, PouchInventory pouc
                 m.slots.Add(info);
             }
 
+            // 큰 화면에 보여 줄 칸: 마지막에 넣거나 고른 칸 → 없으면 가공 중/완성된 첫 칸
+            int focus = _procFocus;
+            if (focus < 0 || focus >= m.slots.Count || m.slots[focus].state == 0)
+            {
+                focus = -1;
+                for (int i = 0; i < m.slots.Count; i++)
+                    if (m.slots[i].state != 0) { focus = i; break; }
+            }
+            _procFocus = focus;
+            m.focus = focus;
+
             // 칸 늘리기
             var up = new TruckProcessView.UpgradeInfo();
             up.maxed = slotCount >= TruckFacilities.MaxSlots;
@@ -2054,10 +2201,13 @@ private void CreatePouchWithdrawPrompt(RectTransform parent, PouchInventory pouc
             }
             m.upgrade = up;
             m.message = _truckProcessMessage;
+            if (m.readyTotal > 0) m.onClaimAll = ClaimAllReadyProcessSlots;
 
             // 가공 탭은 UI Toolkit 창으로 그린다 (만들 수 없으면 아래 uGUI 그대로)
             if (EnsureToolkitWindow())
             {
+                m.listTitle = "인벤토리";   // 새 화면: 레시피 카드가 아니라 내가 가진 아이템 (도감에 가공법이 다 나온다)
+                m.listHint = "가공할 아이템을 누를 때마다 1개씩 칸에 들어가 가공이 시작돼요 (칸당 " + TruckProcessingLocal.MaxPerSlot + "개). 가공법이 없는 아이템은 눌러도 아무 일도 없어요.";
                 _truckRefs = null;
                 _storageView.ShowProcess(m, BuildToolkitTabs(truckInv, 2), ClosePopup);
                 _storageToolkitActive = true;
@@ -2084,7 +2234,7 @@ private void CreatePouchWithdrawPrompt(RectTransform parent, PouchInventory pouc
             {
                 if (_selectedProcessRecipe == null)
                 {
-                    _truckProcessMessage = "먼저 왼쪽에서 가공할 재료를 고르세요.";
+                    _truckProcessMessage = "왼쪽에서 가공할 아이템을 누르면 빈 칸에 들어가요.";
                     ShowPopup("트럭 거점", BuildTruckContent);
                     return;
                 }
@@ -2104,11 +2254,150 @@ private void CreatePouchWithdrawPrompt(RectTransform parent, PouchInventory pouc
             }
         }
 
+        /// <summary>
+        /// 큰 가공 화면 아래 칸 선택 줄에서 칸을 눌렀을 때.
+        ///  - 빈 칸 + 고른 재료 → 넣는다 / 같은 재료를 가공 중인 칸 + 고른 재료 → 1개 더 넣는다
+        ///  - 그 밖에는 그 칸을 큰 화면에 보여 준다 (취소/받기는 큰 화면의 버튼으로)
+        /// </summary>
+        private void OnProcessTileClicked(int slotIndex)
+        {
+            FacilityType fac = _truckProcessingFacility;
+            ProcessSlotView sv = ProcSlot(fac, slotIndex);
+            _truckProcessMessage = null;
+            _procFocus = slotIndex;
+            if (_selectedProcessRecipe != null && (sv.IsEmpty || (sv.IsBusy && sv.recipe == _selectedProcessRecipe)))
+            {
+                PlaceProcessing(fac, slotIndex, _selectedProcessRecipe);
+                return;
+            }
+            ShowPopup("트럭 거점", BuildTruckContent);
+        }
+
+        // ── 새 가공 화면: 가진 아이템을 눌러 바로 넣기 ──
+
+        private static void AddOwnedItems(IReadOnlyList<InventorySlot> slots, Dictionary<ItemData, int> counts, List<ItemData> order)
+        {
+            if (slots == null) return;
+            foreach (InventorySlot s in slots)
+            {
+                if (s == null || s.IsEmpty || s.item == null) continue;
+                if (!counts.ContainsKey(s.item)) { counts[s.item] = 0; order.Add(s.item); }
+                counts[s.item] += s.count;
+            }
+        }
+
+        /// <summary>
+        /// 왼쪽 "가진 아이템"을 눌렀을 때.
+        ///  - 이 설비에 가공법이 없으면 아무 일도 없다 (이 함수는 불리지도 않는다).
+        ///  - 가공법이 하나면 바로 빈 칸에 넣는다.
+        ///  - 가공법이 여럿이면(고기 → 스테이크 / 든든한 스튜) 어느 것으로 할지 고른다.
+        /// </summary>
+        private void OnProcessOwnedClicked(ItemData item)
+        {
+            if (item == null) return;
+            FacilityType fac = _truckProcessingFacility;
+            ItemCatalog catalog = ItemCatalog.GetOrCreate();
+            TruckInventory truckInv = ActiveTruckInventory;
+            CharacterAbilityController ability = LastTruck.Networking.LocalPlayerLookup.AbilityController;
+
+            var recipes = new List<RecipeData>();
+            foreach (RecipeData r in catalog.GetRecipesForFacility(fac))
+                if (r != null && r.inputs != null && r.inputs.Count > 0 && r.inputs[0] != null && r.inputs[0].item == item && r.output != null)
+                    recipes.Add(r);
+            if (recipes.Count == 0) return;   // 가공해도 아무것도 안 나오는 아이템: 아무 일도 없다 (메시지도 그대로)
+            _truckProcessMessage = null;
+
+            var affordable = new List<RecipeData>();
+            foreach (RecipeData r in recipes)
+                if (truckInv != null && truckInv.HasIngredients(r, ability)) affordable.Add(r);
+
+            if (affordable.Count == 0)
+            {
+                _truckProcessMessage = "재료가 모자라요: " + TruckFacilities.CostText(recipes[0], ability);
+                ShowPopup("트럭 거점", BuildTruckContent);
+                return;
+            }
+            if (affordable.Count == 1)
+            {
+                PlaceAuto(affordable[0]);
+                return;
+            }
+            _processPickItem = item;   // 가공법을 고른다
+            ShowPopup("트럭 거점", BuildTruckContent);
+        }
+
+        /// <summary>
+        /// 누를 때마다 재료 1개를 넣는다. 빈 칸이 있으면 거기에, 없으면 같은 재료를 가공 중인 자리 있는 칸에.
+        /// 재료가 모자라거나 칸이 가득 찼으면 이유를 알려 준다.
+        /// </summary>
+        private void PlaceAuto(RecipeData recipe)
+        {
+            if (recipe == null) return;
+            FacilityType fac = _truckProcessingFacility;
+            int count = ProcSlotCount(fac);
+            int perSlot = TruckProcessingLocal.MaxPerSlot;
+
+            // 몇 번 만들 수 있는가 (재료 할인 반영)
+            TruckInventory truckInv = ActiveTruckInventory;
+            CharacterAbilityController ability = LastTruck.Networking.LocalPlayerLookup.AbilityController;
+            int canMake = int.MaxValue;
+            foreach (RecipeIngredient c in TruckFacilities.CostFor(recipe, ability))
+                canMake = Mathf.Min(canMake, truckInv != null && c.count > 0 ? truckInv.GetMaterialCount(c.item) / c.count : 0);
+            if (canMake == int.MaxValue) canMake = 0;
+
+            // 넣을 자리: 같은 재료 칸 먼저, 그다음 빈 칸
+            var plan = new List<KeyValuePair<int, int>>();
+            int left = canMake;
+            for (int pass = 0; pass < 2 && left > 0; pass++)
+                for (int i = 0; i < count && left > 0; i++)
+                {
+                    ProcessSlotView sv = ProcSlot(fac, i);
+                    int room = pass == 0
+                        ? (!sv.IsEmpty && sv.recipe == recipe ? perSlot - (sv.queued + sv.readyCount) : 0)
+                        : (sv.IsEmpty ? perSlot : 0);
+                    int put = Mathf.Min(room, left);
+                    if (put <= 0) continue;
+                    plan.Add(new KeyValuePair<int, int>(i, put));
+                    left -= put;
+                }
+
+            if (plan.Count == 0)
+            {
+                _truckProcessMessage = canMake <= 0
+                    ? "재료가 모자라요: " + TruckFacilities.CostText(recipe, ability)
+                    : "칸이 가득 찼어요 (칸당 " + perSlot + "개). 다 된 칸을 받거나 칸을 늘려 보세요.";
+                ShowPopup("트럭 거점", BuildTruckContent);
+                return;
+            }
+
+            // 누를 때마다 1개씩 넣는다 (한 번에 다 넣는 방식은 피드백으로 되돌렸다).
+            // 넣을 칸: 빈 칸 먼저(여러 칸이 동시에 돈다), 없으면 같은 재료를 가공 중인 자리 있는 칸.
+            int target = -1;
+            for (int i = 0; i < count && target < 0; i++)
+                if (ProcSlot(fac, i).IsEmpty) target = i;
+            if (target < 0) target = plan[0].Key;
+            PlaceProcessing(fac, target, recipe);
+        }
+
+        /// <summary>완성된 칸을 한꺼번에 받는다.</summary>
+        private void ClaimAllReadyProcessSlots()
+        {
+            FacilityType fac = _truckProcessingFacility;
+            int count = ProcSlotCount(fac);
+            for (int i = 0; i < count; i++)
+            {
+                ProcessSlotView sv = ProcSlot(fac, i);
+                if (sv.ready) ClaimProcessSlot(fac, i, sv);
+            }
+        }
+
         private void PlaceProcessing(FacilityType fac, int slotIndex, RecipeData recipe)
         {
             TruckStation truck = _activeTruck;
             if (recipe == null || truck == null)
                 return;
+            _procPlacedAt[Mathf.Clamp(slotIndex, 0, _procPlacedAt.Length - 1)] = Time.unscaledTime;   // 재료가 톡 들어가는 연출 기준 시각
+            _procFocus = slotIndex;   // 방금 넣은 칸을 큰 화면에 보여 준다
 
             // 멀티플레이: 호스트가 재료를 확인하고 뺀 뒤 모두에게 같은 칸 상태를 보여 준다.
             if (NetworkProcessing)
@@ -2116,14 +2405,15 @@ private void CreatePouchWithdrawPrompt(RectTransform parent, PouchInventory pouc
                 LastTruck.Networking.NetworkTruckProcessing.Instance.RequestPlace(recipe, FacilitySlotOf(fac), slotIndex, (ok, message) =>
                 {
                     _truckProcessMessage = ok ? null : message;
-                    if (_activeTruck == truck && IsPopupOpen && _truckProcessingPanelOpen)
+                    if (_activeTruck == truck && IsOwnPopupOpen && _truckProcessingPanelOpen)
                         ShowPopup("트럭 거점", BuildTruckContent);
                 });
                 return;
             }
 
             TruckInventory truckInv = truck.TruckInventory;
-            if (truckInv == null || !truckInv.HasIngredients(recipe))
+            CharacterAbilityController ability = LastTruck.Networking.LocalPlayerLookup.AbilityController;   // 요리사 등 재료 할인
+            if (truckInv == null || !truckInv.HasIngredients(recipe, ability))
             {
                 _truckProcessMessage = "재료가 부족합니다.";
                 ShowPopup("트럭 거점", BuildTruckContent);
@@ -2133,24 +2423,25 @@ private void CreatePouchWithdrawPrompt(RectTransform parent, PouchInventory pouc
             ProcessSlotView current = _localProcessing.Slot(FacilitySlotOf(fac), slotIndex);
             if (!current.IsEmpty && (current.recipe != recipe || current.queued + current.readyCount >= TruckProcessingLocal.MaxPerSlot))
             {
-                _truckProcessMessage = current.recipe != recipe ? "다른 재료를 가공 중인 칸입니다." : "이 칸은 가득 찼습니다.";
+                _truckProcessMessage = current.recipe != recipe ? "다른 재료를 가공 중인 칸입니다." : "이 칸은 가득 찼어요 (칸당 " + TruckProcessingLocal.MaxPerSlot + "개).";
                 ShowPopup("트럭 거점", BuildTruckContent);
                 return;
             }
 
             // 싱글/호스트: 바로 재료를 빼고 시작한다 (같은 재료 칸이면 대기 개수 +1).
+            int[] saved = TruckFacilities.Savings(recipe, ability);   // 할인으로 덜 낸 재료 (취소 시 낸 만큼만 환불)
             LastTruck.Networking.TruckInventorySync.ConsumeIngredients(truckInv, recipe, ok =>
             {
                 if (ok)
                 {
-                    if (!_localProcessing.Place(FacilitySlotOf(fac), slotIndex, recipe, GetFinalProcessingSeconds(recipe)))
-                        TruckFacilities.Refund(truckInv, recipe);
+                    if (!_localProcessing.Place(FacilitySlotOf(fac), slotIndex, recipe, GetFinalProcessingSeconds(recipe), saved))
+                        TruckFacilities.Refund(truckInv, recipe, saved);
                 }
                 else
                 {
                     _truckProcessMessage = "재료가 부족합니다.";
                 }
-                if (_activeTruck == truck && IsPopupOpen && _truckProcessingPanelOpen)
+                if (_activeTruck == truck && IsOwnPopupOpen && _truckProcessingPanelOpen)
                     ShowPopup("트럭 거점", BuildTruckContent);
             });
         }
@@ -2163,9 +2454,10 @@ private void CreatePouchWithdrawPrompt(RectTransform parent, PouchInventory pouc
                 return;
             }
 
-            if (_localProcessing.Cancel(FacilitySlotOf(fac), slotIndex, out RecipeData recipe, out int count))
+            // 할인으로 넣은 것은 낸 만큼만 돌려준다 (취소로 재료가 늘어나지 않게)
+            if (_localProcessing.Cancel(FacilitySlotOf(fac), slotIndex, out RecipeData recipe, out int count, out int discounted, out int[] saved))
                 for (int i = 0; i < count; i++)
-                    TruckFacilities.Refund(ActiveTruckInventory, recipe);
+                    TruckFacilities.Refund(ActiveTruckInventory, recipe, i < discounted ? saved : null);
             ShowPopup("트럭 거점", BuildTruckContent);
         }
 
@@ -2176,10 +2468,11 @@ private void CreatePouchWithdrawPrompt(RectTransform parent, PouchInventory pouc
             if (player == null || output == null || output.item == null)
                 return;
 
+            bool toTruck = !LastTruck.Networking.TruckInventorySync.GoesToCrafterBag(output.item);   // 재료는 트럭 보관함으로 바로 (가방 자리 필요 없음)
             if (NetworkProcessing)
             {
                 // 하나라도 들어갈 자리가 있으면 받는다 (못 들어간 나머지는 호스트가 칸으로 돌려놓는다)
-                if (!LastTruck.Networking.NetworkGathering.HasRoomFor(player.Inventory, output.item, output.count))
+                if (!toTruck && !LastTruck.Networking.NetworkGathering.HasRoomFor(player.Inventory, output.item, output.count))
                 {
                     _truckProcessMessage = "인벤토리가 가득 찼습니다. 아래 내 인벤토리 칸을 눌러 트럭에 넣어 자리를 만드세요.";
                     ShowPopup("트럭 거점", BuildTruckContent);
@@ -2191,6 +2484,14 @@ private void CreatePouchWithdrawPrompt(RectTransform parent, PouchInventory pouc
 
             if (!_localProcessing.Claim(FacilitySlotOf(fac), slotIndex, out RecipeData _, out int count))
                 return;
+
+            if (toTruck && ActiveTruckInventory != null)
+            {
+                ActiveTruckInventory.AddItem(output.item, count * Mathf.Max(1, output.count));
+                LastTruck.HudToast.Show(output.item.itemName + " ×" + count * Mathf.Max(1, output.count) + "  → 트럭 보관함");
+                ShowPopup("트럭 거점", BuildTruckContent);
+                return;
+            }
 
             // 들어가는 만큼만 받고, 남은 완성품은 칸에 되돌려 둔다
             int given = 0;
@@ -2216,7 +2517,7 @@ private void CreatePouchWithdrawPrompt(RectTransform parent, PouchInventory pouc
                 LastTruck.Networking.NetworkTruckProcessing.Instance.RequestUpgrade(FacilitySlotOf(fac), (ok, message) =>
                 {
                     _truckProcessMessage = ok ? null : message;
-                    if (_activeTruck == truck && IsPopupOpen && _truckProcessingPanelOpen)
+                    if (_activeTruck == truck && IsOwnPopupOpen && _truckProcessingPanelOpen)
                         ShowPopup("트럭 거점", BuildTruckContent);
                 });
                 return;
@@ -2247,7 +2548,7 @@ private void CreatePouchWithdrawPrompt(RectTransform parent, PouchInventory pouc
             if (!NetworkProcessing)
                 _localProcessing.Tick(Time.deltaTime);
 
-            if (!_truckProcessingPanelOpen || !IsPopupOpen)
+            if (!_truckProcessingPanelOpen || !IsOwnPopupOpen)
                 return;
 
             int rev = ProcRevision;
@@ -2348,7 +2649,7 @@ private void CreatePouchWithdrawPrompt(RectTransform parent, PouchInventory pouc
 
                 if (abilityController != null)
                 {
-                    requiredNeed = abilityController.GetCalculatedCraftingCost(originalNeed, isWeapon);
+                    requiredNeed = abilityController.GetCalculatedCraftingCost(originalNeed, recipe.output != null ? recipe.output.item : null);
                 }
 
                 CreateIngredientPreviewSlot(ingredientRow, ingredient.item, have, requiredNeed, originalNeed);

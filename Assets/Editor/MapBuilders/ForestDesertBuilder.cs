@@ -137,6 +137,7 @@ public static class ForestDesertBuilder
                 string name = groundNames[rng.Next(4)];
                 var pf = P(name);
                 var inst = (GameObject)PrefabUtility.InstantiatePrefab(pf, gTiles);
+                inst.tag = "Ground";   // 바닥: 몬스터 스폰 / 카메라 반투명 제외
                 inst.transform.position = new Vector3(X0 + c * Step, BaseY + (((c + r) & 1) == 0 ? 0f : 0.01f), Z0 + r * Step);
                 float yaw = 90f * rng.Next(4);
                 inst.transform.rotation = Quaternion.Euler(0, yaw, 0);

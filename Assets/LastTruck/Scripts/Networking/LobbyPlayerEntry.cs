@@ -55,6 +55,14 @@ namespace LastTruck.Networking
         [Networked]
         public int MapSeed { get; set; }
 
+        /// <summary>
+        /// 방장 엔트리에만 값이 있다: 방장이 [게임 시작]을 눌렀다.
+        /// 방장 PC가 게임 씬을 불러오는 동안(수십 초)은 씬 변경이 참가자에게 늦게 전달되므로,
+        /// 이 값으로 참가자들도 바로 "게임을 불러오는 중" 화면을 띄운다.
+        /// </summary>
+        [Networked, OnChangedRender(nameof(OnGameStartingChanged))]
+        public NetworkBool GameStarting { get; set; }
+
         /// <summary>이 엔트리의 주인(플레이어).</summary>
         public PlayerRef Owner => Object != null ? Object.InputAuthority : PlayerRef.None;
 
@@ -135,6 +143,13 @@ namespace LastTruck.Networking
         private void OnNetworkDataChanged()
         {
             RaiseChanged();
+        }
+
+        private void OnGameStartingChanged()
+        {
+            if (!GameStarting || HasStateAuthority) return;
+            GameLauncher launcher = GameLauncher.Instance;
+            if (launcher != null) launcher.OnHostAnnouncedGameStart();
         }
 
         private static void RaiseChanged()

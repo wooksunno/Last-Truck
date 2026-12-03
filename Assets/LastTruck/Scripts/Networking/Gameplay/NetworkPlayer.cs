@@ -344,7 +344,7 @@ namespace LastTruck.Networking
 
             NetworkPlayer reviver = Find(source);
             if (reviver == null || !reviver.IsAlive || reviver.IsSeated) return;
-            if (HorizontalDistance(reviver.transform.position, transform.position) > reviveRange + 1f) return;
+            if (HorizontalDistance(reviver.transform.position, transform.position) > ReviveRangeFor(reviver) + 1f) return;
 
             if (Reviver != source)
             {
@@ -369,7 +369,7 @@ namespace LastTruck.Networking
 
             NetworkPlayer reviver = Find(Reviver);
             bool valid = IsDowned && reviver != null && reviver.IsAlive && !reviver.IsSeated &&
-                         HorizontalDistance(reviver.transform.position, transform.position) <= reviveRange + 1f &&
+                         HorizontalDistance(reviver.transform.position, transform.position) <= ReviveRangeFor(reviver) + 1f &&
                          !NetworkGameState.IsGameOver;
             if (!valid)
             {
@@ -381,7 +381,19 @@ namespace LastTruck.Networking
             {
                 ClearReviver();
                 _health.Revive(reviveHealthFraction);
+
+                // 간호사: 살려 준 동료에게 잠깐 무적
+                CharacterAbilityController ability = reviver.GetComponent<CharacterAbilityController>();
+                float invincible = ability != null ? ability.GetReviveInvincibleDuration() : 0f;
+                if (invincible > 0f) _health.GrantInvincibility(invincible);
             }
+        }
+
+        /// <summary>이 사람이 살릴 수 있는 거리 (간호사는 능력 배율만큼 멀리서도 살린다).</summary>
+        private float ReviveRangeFor(NetworkPlayer reviver)
+        {
+            CharacterAbilityController ability = reviver != null ? reviver.GetComponent<CharacterAbilityController>() : null;
+            return ability != null ? ability.GetRescueRange(reviveRange) : reviveRange;
         }
 
         private void ClearReviver()
@@ -830,10 +842,19 @@ namespace LastTruck.Networking
             if (Departed != _departedApplied) ApplyDeparted(Departed);
             UpdateBagSync();
 
-            // 몸 숨기기: 트럭 안이면 모두에게 숨김. 포탑 위면 다른 사람에겐 보이고, 내 화면(1인칭)에서만 숨긴다.
-            bool hideBody = seated && (IsLocal || !IsOnTurret);
+            // 몸 숨기기: 트럭 좌석에 앉은 사람은 앉은 모습으로 모두에게 보인다. 내가 포탑 위에 있을 때만 내 화면(1인칭)에서 몸을 숨긴다.
+            bool hideBody = seated && IsLocal && IsOnTurret;
             if (hideBody != _bodyHiddenApplied) ApplyBodyHidden(hideBody);
+
+            // 앉은 자세 (포탑 위는 서 있는다). 운전석이면 핸들을 잡은 팔.
+            if (_seatedPose == null) _seatedPose = SeatedPose.Ensure(gameObject);
+            bool onTurret = seated && IsOnTurret;
+            _seatedPose.Apply(seated && !onTurret && IsAlive, NetworkTruck.SeatOfPlayer(Owner) == NetworkTruck.DriverSeat);
+            // 포탑 위: 매 프레임 받침 위에 붙이고 손잡이를 잡은 사수 자세로 (호스트 틱마다 순간이동해서 떨리던 문제)
+            _seatedPose.ApplyGunner(onTurret && IsAlive);
         }
+
+        private SeatedPose _seatedPose;
 
         private void ApplyBodyHidden(bool hide)
         {

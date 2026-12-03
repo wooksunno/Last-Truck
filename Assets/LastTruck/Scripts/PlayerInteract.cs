@@ -7,6 +7,7 @@ namespace LastTruck
         [Header("상호작용 설정")]
         public float interactRange = 3f;
         public LayerMask interactLayer;
+        [Tooltip("(예전 값 - 지금은 설정 창 [조작키]의 '상호작용' 키를 쓴다)")]
         public KeyCode interactKey = KeyCode.E;
 
         [Header("나무/돌 채집 연출")]
@@ -14,6 +15,8 @@ namespace LastTruck
         public float gatherPunchInterval = 0.6f;
         [Tooltip("곡괭이를 들고 캘 때 내려찍는 간격(초). 곡괭이 모션이 주먹보다 길다.")]
         public float gatherPickaxeInterval = 0.7f;
+        [Tooltip("풀/약초/선인장을 뽑는 동작의 간격(초). 숙여서 뽑는 모션 길이(0.65초)보다 조금 길게.")]
+        public float gatherPluckInterval = 0.75f;
 
         private IInteractable currentInteractable;
         private float _holdTimer;
@@ -41,7 +44,7 @@ namespace LastTruck
             // 홀드형 상호작용 (누르고 있기)
             if (holdable != null && holdable.RequiredHoldSeconds > 0f)
             {
-                if (Input.GetKey(interactKey))
+                if (KeyBindings.Held(GameAction.Interact))
                 {
                     // 진행도는 "초"가 아니라 "비율"로 쌓는다.
                     // (초로 쌓으면 느린 도구로 캐다가 빠른 도구로 바꿨을 때, 쌓인 시간이 빠른 도구 기준으로 계산돼 바로 완료되던 문제)
@@ -66,7 +69,7 @@ namespace LastTruck
             {
                 ResetHoldState();
 
-                if (Input.GetKeyDown(interactKey))
+                if (KeyBindings.Down(GameAction.Interact))
                 {
                     currentInteractable.Interact(gameObject);
                 }
@@ -79,6 +82,35 @@ namespace LastTruck
         /// </summary>
         private void UpdateGatherPunch()
         {
+            // 기름 웅덩이: 몸을 숙였다 폈다 하며 손 펌프 손잡이를 누른다 (펌프/기름 연출은 OilWellRig)
+            if (currentInteractable is CraftingSystem.SpecialResourceNode well && !well.IsDepleted
+                && well.Item != null && well.Item.itemID == CraftingSystem.ItemIds.Oil)
+            {
+                if (Time.time < _nextGatherPunch)
+                    return;
+                if (_weapon == null)
+                    _weapon = GetComponent<Combat.WeaponController>();
+                if (_weapon == null || !_weapon.isActiveAndEnabled)
+                    return;
+                _nextGatherPunch = Time.time + gatherPluckInterval;
+                _weapon.PlayGatherPluck(well.transform);
+                return;
+            }
+
+            // 풀/약초/선인장: 때리지 않고 몸을 숙여 뽑는다 (곡괭이·주먹 모션이 아니라 뽑는 동작)
+            if (currentInteractable is CraftingSystem.GatherableProp plant && Combat.WeaponController.IsPluckItem(plant.ItemId))
+            {
+                if (Time.time < _nextGatherPunch)
+                    return;
+                if (_weapon == null)
+                    _weapon = GetComponent<Combat.WeaponController>();
+                if (_weapon == null || !_weapon.isActiveAndEnabled)
+                    return;
+                _nextGatherPunch = Time.time + gatherPluckInterval;
+                _weapon.PlayGatherPluck(plant.transform);
+                return;
+            }
+
             // 나무/돌(GatherableProp) 또는 광물(구리/철/금/다이아 - SpecialResourceNode)
             Transform target = null;
             if (currentInteractable is CraftingSystem.GatherableProp prop && Combat.WeaponController.IsPunchGatherItem(prop.ItemId))
@@ -98,7 +130,10 @@ namespace LastTruck
             if (_inventory == null)
                 _inventory = GetComponent<CraftingSystem.PlayerInventory>();
             CraftingSystem.ItemData hand = _inventory != null ? _inventory.SelectedItem : null;
-            bool withPickaxe = hand != null && Combat.WeaponController.IsPickaxe(hand.itemID);
+            // 곡괭이, 또는 나무를 벨 때의 도끼는 내려찍는 모션
+            bool woodWithAxe = hand != null && Combat.WeaponController.IsAxe(hand.itemID)
+                               && currentInteractable is CraftingSystem.GatherableProp wp && wp.ItemId == CraftingSystem.ItemIds.Wood;
+            bool withPickaxe = hand != null && (Combat.WeaponController.IsPickaxe(hand.itemID) || woodWithAxe);
 
             _nextGatherPunch = Time.time + (withPickaxe ? gatherPickaxeInterval : gatherPunchInterval);
             _weapon.PlayGatherHit(target, withPickaxe);

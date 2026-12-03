@@ -7,8 +7,12 @@ namespace CraftingSystem
     /// 맵의 특산물 구역 안에 배치되는 채집 오브젝트.
     /// LastTruck.PlayerInteract(E키 꾹 누르기, OverlapSphere) 방식으로 상호작용한다.
     /// </summary>
-    public class SpecialResourceNode : MonoBehaviour, LastTruck.IHoldInteractable, LastTruck.IInteractLabel
+    public class SpecialResourceNode : MonoBehaviour, LastTruck.IHoldInteractable, LastTruck.IInteractLabel, IGatherOutline
     {
+        // 이름은 띄우지 않는다. 캘 수 있는 상태(고갈 아님 + 도구/장비 조건 충족)면 가까이 갔을 때 윤곽선이 굵게 나온다.
+        public bool CanGatherNow => !_depleted && GatherRules.MeetsRequirement(requiredTier, requiredItemId);
+        public GameObject OutlineRoot => gameObject;
+
         [SerializeField] private string displayName = "특산물";
         [SerializeField] private ItemData item;
         [SerializeField] private int amount = 1;
@@ -58,9 +62,9 @@ namespace CraftingSystem
                 bool unmet = !GatherRules.MeetsRequirement(player, requiredTier, requiredItemId);
                 if (baseSeconds <= 0f && !unmet) return 0f;
                 // 캘 수 있는 도구면 빠르게(요구 등급보다 좋은 도구일수록 더 빠르게). 못 캐는 경우는 아래에서 10배로 느려진다.
-                if (!unmet) baseSeconds *= GatherRules.ToolSpeedFactor(player, requiredTier);
+                if (!unmet) baseSeconds *= GatherRules.ToolSpeedFactor(player, requiredTier) * GatherRules.GlobalTimeScale;   // 전체 채집 속도 조절 (GatherRules.GlobalTimeScale)
                 if (player != null && player.TryGetComponent<LastTruck.CharacterAbilityController>(out var abilityController))
-                    baseSeconds = abilityController.GetCalculatedMiningTime(baseSeconds);
+                    baseSeconds = abilityController.GetCalculatedMiningTime(item, baseSeconds);   // 광부: 광물 노드만 빨라진다
                 // 조건(도구 등급/장비)을 못 맞추면 훨씬 오래 걸리고, 끝나도 아이템을 얻지 못한다(Interact에서 막는다).
                 return unmet ? Mathf.Max(baseSeconds, 1f) * GatherRules.UnmetTimeMultiplier : baseSeconds;
             }
@@ -104,10 +108,20 @@ namespace CraftingSystem
             AllNodes.Add(this);
         }
 
+        private void Start()
+        {
+            // 기름 웅덩이: 유정 머리 + 시추 삼각대를 세우고, 손 펌프로 퍼는 동안 기름이 솟는 연출을 붙인다 (모양만, 코드로 만든다)
+            if (item != null && item.itemID == ItemIds.Oil && GetComponent<OilWellRig>() == null)
+                gameObject.AddComponent<OilWellRig>();
+        }
+
         private void OnDestroy()
         {
             AllNodes.Remove(this);
         }
+
+        /// <summary>이 노드에서 채집에 성공했을 때 (내 화면에서만, 조건을 맞춘 경우). 연출용.</summary>
+        public event System.Action Harvested;
 
         #region 멀티플레이 연동 (LastTruck.Networking.NetworkGathering)
 
@@ -123,6 +137,8 @@ namespace CraftingSystem
 
         public bool IsDepleted => _depleted;
         public ItemData Item => item;
+        /// <summary>캐는 데 필요한 곡괭이 등급 (튜토리얼이 "이 광석엔 어떤 곡괭이"를 알려 줄 때 쓴다).</summary>
+        public int RequiredTier => requiredTier;
         public int Amount => EffectiveAmount;
 
         // ───── 깊이 보너스: 광물은 깊은 곳에 있을수록 한 번에 더 많이 나온다 ─────
@@ -298,6 +314,8 @@ namespace CraftingSystem
                 // 요구한 도구가 한 번 닳는다 (내구도가 없는 장비, 예: 가죽 장갑은 그대로)
                 inventory.WearSelectedTool();
             }
+
+            Harvested?.Invoke();
 
             // 멀티플레이: 호스트가 채집 결과(보너스/고갈)를 정한다.
             if (LastTruck.Networking.NetworkGathering.TryHandleGather(this, inventory))
