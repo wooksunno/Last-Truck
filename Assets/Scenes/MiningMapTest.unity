@@ -972868,7 +972868,7 @@ MonoBehaviour:
         Gain: -1
         LegacyInput: 
         LegacyGain: 1
-        CancelDeltaTime: 0
+        CancelDeltaTime: 1
       InputValue: 0
       Driver:
         AccelTime: 0
