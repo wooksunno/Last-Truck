@@ -28,7 +28,6 @@ public class MonsterAI : MonoBehaviour
 
     private Transform playerTarget;
     private LastTruck.PlayerStats _targetStats;
-    private LastTruck.PlayerMove _targetMove;   // 헤엄치는 중인지 보려고
     private NavMeshAgent agent;
     private Animator animator;
     private MonsterAnimationSet _animSet;
@@ -102,7 +101,6 @@ public class MonsterAI : MonoBehaviour
         {
             playerTarget = playerObj.transform;
             _targetStats = playerObj.GetComponentInParent<LastTruck.PlayerStats>();
-            _targetMove = playerObj.GetComponentInParent<LastTruck.PlayerMove>();
         }
         else
         {
@@ -163,30 +161,12 @@ public class MonsterAI : MonoBehaviour
                     agent.SetDestination(point);
                     TryAttackAt(point, true);
                 }
-                else if (_targetMove != null && _targetMove.IsSwimming)
-                {
-                    agent.isStopped = true;   // 헤엄치는 사람은 못 쫓아간다 → 제자리에서 기다린다
-                }
                 else
                 {
                     agent.isStopped = false;
                     agent.SetDestination(playerTarget.position);
                     TryAttack();
                 }
-            }
-        }
-
-        // 좀비는 물에 들어가지 않는다: 다음 걸음이 깊은 물이면 물가에서 멈춰 기다린다
-        // (길찾기 지도에 수면도 길로 들어가 있어서 그냥 두면 물 위를 걸어 다닌다)
-        if (!agent.isStopped && agent.hasPath)
-        {
-            Vector3 ahead = agent.steeringTarget - transform.position;
-            ahead.y = 0f;
-            if (ahead.sqrMagnitude > 0.0001f &&
-                LastTruck.SwimWater.BlocksMonsterStep(transform.position, transform.position + ahead.normalized * 0.6f, transform))
-            {
-                agent.isStopped = true;
-                agent.velocity = Vector3.zero;
             }
         }
 

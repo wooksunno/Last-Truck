@@ -12,7 +12,6 @@ namespace LastTruck
         private ParticleSystem _ps;
 
         private static readonly Color DustColor = new Color(0.93f, 0.88f, 0.79f, 0.7f);
-        private static readonly Color SplashColor = new Color(0.9f, 0.97f, 1f, 0.85f);
         private static readonly Color RepairDustColor = new Color(0.56f, 0.54f, 0.51f, 0.85f);   // 수리 먼지: 진한 회색
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -86,14 +85,6 @@ namespace LastTruck
             float k = Mathf.Clamp01(Mathf.InverseLerp(3.5f, 16f, impactSpeed));
             int count = Mathf.RoundToInt(Mathf.Lerp(5f, 16f, k));
             Instance.Emit(footPos, Vector3.zero, count, Mathf.Lerp(0.5f, 0.85f, k), Mathf.Lerp(1.4f, 3.2f, k));
-        }
-
-        /// <summary>물보라 (흰 물빛). surfacePos = 수면 위 점. strength 0.3(헤엄치는 물결) ~ 2(높은 데서 뛰어듦).</summary>
-        public static void Splash(Vector3 surfacePos, float strength)
-        {
-            float k = Mathf.Clamp01(strength / 2f);
-            int count = Mathf.RoundToInt(Mathf.Lerp(2f, 16f, k));
-            Instance.Emit(surfacePos, Vector3.zero, count, Mathf.Lerp(0.3f, 0.7f, k), Mathf.Lerp(0.5f, 2.6f, k), color: SplashColor);
         }
 
         private void Emit(Vector3 pos, Vector3 drift, int count, float size, float spread, float lifeScale = 1f, Color? color = null)

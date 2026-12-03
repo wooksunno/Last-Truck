@@ -127,8 +127,7 @@ namespace CraftingSystem
             switch (_state)
             {
                 case State.Idle:
-                    bool swimming = _move != null && _move.IsSwimming;   // 헤엄치면서는 낚시할 수 없다
-                    if (!popup && !swimming && KeyBindings.Down(GameAction.Attack) && !PointerOverUi()) TryCast();
+                    if (!popup && KeyBindings.Down(GameAction.Attack) && !PointerOverUi()) TryCast();
                     break;
 
                 case State.Waiting:

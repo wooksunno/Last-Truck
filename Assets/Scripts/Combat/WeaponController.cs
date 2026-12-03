@@ -989,7 +989,6 @@ namespace Combat
                  UnityEngine.EventSystems.EventSystem.current.IsPointerOverGameObject()) ||
                 (GameUIController.Instance != null && GameUIController.Instance.IsPopupOpen) ||
                 (_playerMove != null && _playerMove.IsStunned) ||     // 피격 경직 중에는 공격 불가
-                (_playerMove != null && _playerMove.IsSwimming) ||    // 헤엄치는 중에는 무기·도구를 쓸 수 없다
                 targetCamera == null;
 
             ItemData selected = _inventory.SelectedItem;
