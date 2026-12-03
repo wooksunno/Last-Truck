@@ -39,6 +39,8 @@ namespace LastTruck
         [Range(0f, 1f)] [SerializeField] private float lanternFogClear = 0.62f;
 
         private Light _cozySun, _cozyMoon;
+        private LensFlareComponentSRP _sunFlare;
+        private float _sunFlareBase = -1f;
         private float _sunBase = -1f, _moonBase = -1f;   // COZY 해·달 세기 (COZY는 세기는 고정하고 색으로 밝기를 바꾼다)
         private float _caveFactor, _lastInCaveTime = -999f, _nextCaveCheck, _nextPlayerSearch;
         private Transform _localPlayer;
@@ -67,6 +69,21 @@ namespace LastTruck
                     if (l.name == "Sun Light") _cozySun = l;
                     else if (l.name == "Moon Light") _cozyMoon = l;
                 }
+                if (_cozySun != null) _sunFlare = _cozySun.GetComponent<LensFlareComponentSRP>();
+            }
+
+            // 비·폭풍우·눈(_wet): 해 원반·하늘 빛무리·안개 속 해 빛 번짐·렌즈 플레어를 없앤다. COZY가 LateUpdate마다 다시 쓰므로 맑아지면 저절로 돌아온다.
+            if (_wet > 0f)
+            {
+                float keepSun = 1f - _wet;
+                Shader.SetGlobalFloat(CozyShaderIDs.CZY_SunSizeID, Cozy.sunSize * keepSun);
+                Shader.SetGlobalColor(CozyShaderIDs.CZY_SunHaloColorID, Cozy.sunFlareColor * keepSun);
+                Shader.SetGlobalFloat(CozyShaderIDs.CZY_LightIntensityID, Cozy.fogLightFlareIntensity * keepSun);
+            }
+            if (_sunFlare != null)
+            {
+                if (_sunFlareBase < 0f) _sunFlareBase = _sunFlare.intensity;
+                _sunFlare.intensity = _sunFlareBase * (1f - _wet);
             }
 
             float night = _clock.NightFactor;

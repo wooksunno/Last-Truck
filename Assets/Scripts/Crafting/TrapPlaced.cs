@@ -15,6 +15,9 @@ namespace CraftingSystem
         private Transform _owner;
         private bool _triggered;
 
+        // 밟혔는지 매 프레임 검사하므로 결과 배열을 모든 덫이 같이 재사용한다 (땅·소품·채집 트리거까지 걸리므로 넉넉하게)
+        private static readonly Collider[] Overlaps = new Collider[64];
+
         // ---------------------------------------------------------------- 페로몬 유인
         // 독성 유인 페로몬을 붙인 덫: 주변 몬스터가 (플레이어가 바로 곁에 있지 않은 한) 덫으로 몰려와서 걸린다.
         // 판정은 싱글/호스트에서만 (몬스터 AI가 거기서 돌기 때문). 몬스터 AI(MonsterAI / NetworkMonster)가 FindLureFor / TryCatch를 부른다.
@@ -106,9 +109,10 @@ namespace CraftingSystem
             if (_triggered || VisualOnly)
                 return;
 
-            Collider[] hits = Physics.OverlapSphere(transform.position, _triggerRadius);
-            foreach (Collider col in hits)
+            int count = Physics.OverlapSphereNonAlloc(transform.position, _triggerRadius, Overlaps);
+            for (int i = 0; i < count; i++)
             {
+                Collider col = Overlaps[i];
                 if (_owner != null && col.transform.IsChildOf(_owner))
                     continue;
 

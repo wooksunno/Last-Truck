@@ -38,17 +38,29 @@ namespace LastTruck
         [SerializeField] private WeatherProfile stormProfile;
         [Tooltip("눈 (넣어 두면 이 씬에서 눈 날씨가 나온다 — WeatherDirector.SnowAvailable).")]
         [SerializeField] private WeatherProfile snowProfile;
+        [Tooltip("비·폭풍우·눈일 때 COZY 앞쪽 구름(Foreground Clouds — 해 근처에 연기 기둥처럼 뭉쳐 보임)과 해(원반·빛무리·안개 속 빛 번짐·렌즈 플레어)를 숨긴다.")]
+        [SerializeField] private bool hideSunAndCloudsInPrecipitation = true;
 
         [Header("시간")]
         [SerializeField] private float weatherTransitionSeconds = 6f;
         [SerializeField] private float dawnSeconds = 10f;
         [SerializeField] private float secondsPerNightHour = 30f;
 
+        [Header("눈 쌓임 (셰이더 전역값 _GameSnowCover, 0~1)")]
+        [Tooltip("눈이 올 때 0에서 다 덮일 때까지 걸리는 시간(초).")]
+        [SerializeField] private float snowCoverSeconds = 90f;
+        [Tooltip("눈이 그친 뒤 다 녹을 때까지 걸리는 시간(초).")]
+        [SerializeField] private float snowMeltSeconds = 60f;
+
         private const string PrefabPath = "Cozy Prefabs/Cozy Weather Sphere";
         private const KeyCode ToggleKey = KeyCode.F12;   // F10·F11은 AbilityDebugOverlay가 쓴다
         private const int CaveOnlyLightLayer = 2;   // AtmosphereController와 같은 규칙: 동굴 전용 보조광은 건드리지 않는다
         private static readonly int NightFactorId = Shader.PropertyToID("_GameNightFactor");
         private static readonly int WeatherFogId = Shader.PropertyToID("_GameWeatherFog");
+        private static readonly int SnowCoverId = Shader.PropertyToID("_GameSnowCover");
+
+        /// <summary>땅에 눈이 쌓인 정도 (0 없음 ~ 1 다 덮임). 날씨 종류는 모든 화면이 같아서 멀티에서도 각자 같은 속도로 쌓인다.</summary>
+        public float SnowCover { get; private set; }
 
         public bool CozyOn { get; private set; }
         public CozyWeather Cozy { get; private set; }
@@ -68,6 +80,8 @@ namespace LastTruck
         private bool _weatherPending;
         private WeatherKind _appliedKind;
         private RenderSnapshot _render;
+        private Renderer _foregroundClouds;
+        private float _wet;   // 비·폭풍우·눈 정도 (0~1, 날씨 전환 시간에 맞춰 서서히) — 앞쪽 구름·해 숨기기
 
         private void Start()
         {
@@ -95,6 +109,8 @@ namespace LastTruck
             Cozy = Instantiate(prefab, _holder.transform).GetComponent<CozyWeather>();
             _time = Cozy.GetComponentInChildren<CozyTimeModule>(true);
             _weather = Cozy.GetComponentInChildren<CozyWeatherModule>(true);
+            foreach (Renderer r in Cozy.GetComponentsInChildren<Renderer>(true))
+                if (r.name == "Foreground Clouds") _foregroundClouds = r;
 
             // COZY 시계는 멈춘다 (원본 프로필 에셋은 건드리지 않고 복제본에)
             if (_time != null && _time.perennialProfile != null)
@@ -152,6 +168,7 @@ namespace LastTruck
             else
             {
                 _holder.SetActive(false);
+                Shader.SetGlobalFloat(SnowCoverId, 0f);   // 원래 방식에는 눈 쌓임이 없다 (다시 켜면 쌓인 만큼 이어서)
                 WeatherDirector.VisualsSuppressed = false;
                 PastelLook.Enabled = _pastelWasOn;
                 if (nightVolume != null) nightVolume.enabled = _nightVolumeWasOn;
@@ -194,6 +211,7 @@ namespace LastTruck
             Shader.SetGlobalFloat(NightFactorId, ourNightOnTop ? _clock.NightFactor : 0f);
 
             WeatherKind kind = WeatherDirector.Kind;
+            bool snap = _weatherPending;   // 켤 때는 전환 없이 바로
             if (_weatherPending || kind != _appliedKind)
             {
                 WeatherProfile profile = ProfileFor(kind);
@@ -202,6 +220,18 @@ namespace LastTruck
                 _appliedKind = kind;
                 _weatherPending = false;
             }
+
+            // 비·폭풍우·눈: COZY 앞쪽 구름이 해 근처에 연기 기둥처럼 뭉쳐 보여서 끄고(반쯤 바뀌었을 때), 해는 렌더 직전에 서서히 숨긴다(.Lighting.cs)
+            bool wet = kind == WeatherKind.Rain || kind == WeatherKind.Storm || kind == WeatherKind.Snow;
+            float wetTarget = hideSunAndCloudsInPrecipitation && wet ? 1f : 0f;
+            _wet = snap || weatherTransitionSeconds <= 0f ? wetTarget : Mathf.MoveTowards(_wet, wetTarget, Time.deltaTime / weatherTransitionSeconds);
+            if (_foregroundClouds != null && _foregroundClouds.enabled != _wet < 0.5f) _foregroundClouds.enabled = _wet < 0.5f;
+
+            // 눈 쌓임: 눈이 오면 snowCoverSeconds에 걸쳐 쌓이고, 그치면 snowMeltSeconds에 걸쳐 녹는다
+            float snowTarget = kind == WeatherKind.Snow ? 1f : 0f;
+            float snowSeconds = snowTarget > SnowCover ? snowCoverSeconds : snowMeltSeconds;
+            SnowCover = snowSeconds <= 0f ? snowTarget : Mathf.MoveTowards(SnowCover, snowTarget, Time.deltaTime / snowSeconds);
+            Shader.SetGlobalFloat(SnowCoverId, SnowCover);
 
             UpdateAmbience(hasGame ? gm.CurrentCycle : 0, kind);
         }

@@ -199,6 +199,7 @@ namespace Combat
         private float _attackLayerHoldUntil;
         private float _attackLayerWeight;
         private readonly Dictionary<string, bool> _animParamCache = new Dictionary<string, bool>();
+        private readonly RaycastHit[] _mouseAimHits = new RaycastHit[64];   // 수류탄 조준 중 매 프레임 쓰므로 재사용
 
         private bool HasAnimParam(string name)
         {
@@ -938,6 +939,7 @@ namespace Combat
                  UnityEngine.EventSystems.EventSystem.current.IsPointerOverGameObject()) ||
                 (GameUIController.Instance != null && GameUIController.Instance.IsPopupOpen) ||
                 (_playerMove != null && _playerMove.IsStunned) ||     // 피격 경직 중에는 공격 불가
+                (_playerMove != null && _playerMove.IsSwimming) ||    // 헤엄치는 중에는 무기·도구를 쓸 수 없다
                 targetCamera == null;
 
             ItemData selected = _inventory.SelectedItem;
@@ -1983,11 +1985,12 @@ namespace Combat
             Ray ray = targetCamera.ScreenPointToRay(Input.mousePosition);
 
             // 플레이어 자신을 제외하고 마우스 아래 가장 가까운 지점을 조준점으로 쓴다.
-            RaycastHit[] hits = Physics.RaycastAll(ray, range * 3f, hitMask, QueryTriggerInteraction.Ignore);
+            int count = Physics.RaycastNonAlloc(ray, _mouseAimHits, range * 3f, hitMask, QueryTriggerInteraction.Ignore);
             float best = float.MaxValue;
             Vector3 point = Vector3.zero;
-            foreach (RaycastHit hit in hits)
+            for (int i = 0; i < count; i++)
             {
+                RaycastHit hit = _mouseAimHits[i];
                 if (hit.collider.transform.IsChildOf(transform))
                     continue;
                 if (hit.distance < best)

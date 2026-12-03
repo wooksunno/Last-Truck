@@ -29,6 +29,8 @@ namespace CraftingSystem
         private float _nextLocalShot;
         private float _nextAimSend;
         private Vector3 _lastAim;
+        // 조준점·박격포 낙하점을 매 프레임 찾으므로 재사용 (300m 레이가 나무·땅 조각을 많이 지나가서 넉넉하게)
+        private readonly RaycastHit[] _aimHits = new RaycastHit[128];
 
         /// <summary>이 컴퓨터의 플레이어가 지금 포탑을 잡고 있는가 (안내 표시용).</summary>
         public bool LocalGunning { get; private set; }
@@ -353,8 +355,10 @@ namespace CraftingSystem
 
             // 그 위치의 지면을 찾는다 (트럭/플레이어/트리거 제외)
             float bestY = float.MinValue; bool found = false;
-            foreach (var h in Physics.RaycastAll(new Vector3(p.x, Mathf.Max(from.y, aimPoint.y) + 40f, p.z), Vector3.down, 120f, ~0, QueryTriggerInteraction.Ignore))
+            int count = Physics.RaycastNonAlloc(new Vector3(p.x, Mathf.Max(from.y, aimPoint.y) + 40f, p.z), Vector3.down, _aimHits, 120f, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < count; i++)
             {
+                RaycastHit h = _aimHits[i];
                 if (h.collider.transform.IsChildOf(transform) || IsPlayer(h.collider)) continue;
                 if (h.point.y > bestY) { bestY = h.point.y; found = true; }
             }
@@ -450,8 +454,10 @@ namespace CraftingSystem
             var ray = new Ray(eye, look * Vector3.forward);
             float range = _state.StatValue(TruckStat.TurretRange);
             float best = float.MaxValue; Vector3 point = Vector3.zero; bool hit = false;
-            foreach (var h in Physics.RaycastAll(ray, 300f, ~0, QueryTriggerInteraction.Ignore))
+            int count = Physics.RaycastNonAlloc(ray, _aimHits, 300f, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < count; i++)
             {
+                RaycastHit h = _aimHits[i];
                 if (h.collider.transform.IsChildOf(transform) || IsPlayer(h.collider)) continue;
                 if (h.distance < best) { best = h.distance; point = h.point; hit = true; }
             }

@@ -132,6 +132,7 @@ Material:
     - _ShadowSharpness: 0.7
     - _Smoothness: 0
     - _SmoothnessTextureChannel: 0
+    - _SnowReceive: 1
     - _SpecularHighlights: 1
     - _SrcBlend: 1
     - _SrcBlendAlpha: 1
@@ -155,8 +156,8 @@ Material:
     - _RimColor: {r: 0.95, g: 0.92, b: 0.8, a: 1}
     - _ShadeColor: {r: 0.55, g: 0.58, b: 0.66, a: 1}
     - _SpecColor: {r: 0.19999996, g: 0.19999996, b: 0.19999996, a: 1}
-    - _VehRow0: {r: 0, g: 0, b: 0, a: 0}
-    - _VehRow1: {r: 0, g: 0, b: 0, a: 0}
-    - _VehRow2: {r: 0, g: 0, b: 0, a: 0}
+    - _VehRow0: {r: 0.9995199, g: -0.030929962, b: -0.0018427547, a: 30.537569}
+    - _VehRow1: {r: 0.030904287, g: 0.9994426, b: -0.012628323, a: -0.9450966}
+    - _VehRow2: {r: 0.0022323208, g: 0.01256531, b: 0.9999186, a: 27.627527}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

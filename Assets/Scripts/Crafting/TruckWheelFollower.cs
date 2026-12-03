@@ -20,6 +20,7 @@ namespace CraftingSystem
 
         private Transform _body;
         private float _heightOffset;   // 바퀴 콜라이더 높이 대비 이 바퀴의 높이 차이 (부드럽게 따라간다)
+        private readonly RaycastHit[] _hits = new RaycastHit[16];   // 매 프레임 찾으므로 재사용
 
         private void Awake()
         {
@@ -51,10 +52,11 @@ namespace CraftingSystem
             groundY = 0f;
             Vector3 up = _body.up;
             float reach = source.radius + source.suspensionDistance + 0.6f;
-            RaycastHit[] hits = Physics.RaycastAll(center + up * 0.6f, -up, reach + 0.6f, ~IgnoreMask, QueryTriggerInteraction.Ignore);
+            int count = Physics.RaycastNonAlloc(center + up * 0.6f, -up, _hits, reach + 0.6f, ~IgnoreMask, QueryTriggerInteraction.Ignore);
             float best = float.MaxValue;
-            foreach (RaycastHit h in hits)
+            for (int i = 0; i < count; i++)
             {
+                RaycastHit h = _hits[i];
                 if (h.collider.transform.IsChildOf(_body)) continue;
                 if (h.distance < best) { best = h.distance; groundY = h.point.y; }
             }
