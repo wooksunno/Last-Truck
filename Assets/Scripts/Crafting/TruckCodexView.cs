@@ -45,7 +45,7 @@ namespace CraftingSystem
             ItemIds.LeatherPouchBackpack, ItemIds.Lantern, ItemIds.Binoculars,
         };
         // 탈출 부품은 트럭에 싣는 물건이라 트럭 분류로
-        static readonly HashSet<string> EscapeIds = new HashSet<string> { ItemIds.EscapeEngineCore, ItemIds.EscapeFuelTank, ItemIds.EscapeBeacon };
+        static readonly HashSet<string> EscapeIds = new HashSet<string> { ItemIds.EscapeEngineCore, ItemIds.EscapeFuelTank, ItemIds.EscapeBeacon, ItemIds.RescueRadio };
 
         static readonly HashSet<string> WeaponIds = new HashSet<string>
         {

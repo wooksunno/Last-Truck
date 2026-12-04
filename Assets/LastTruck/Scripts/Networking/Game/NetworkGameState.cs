@@ -57,6 +57,20 @@ namespace LastTruck.Networking
         /// <summary>방장 변경 직후, 다른 사람들이 캐릭터를 되찾을 때까지 게임 전체를 멈춘다.</summary>
         [Networked] public NetworkBool Held { get; set; }
 
+        /// <summary>구조 작전 단계 (RescueDirector): 0 없음, 1 헬기 오는 중, 2 착륙 중, 3 착륙함.</summary>
+        [Networked] public int RescueState { get; set; }
+        /// <summary>헬기 도착까지 남은 시간(초) / 착륙 중에는 착륙 완료까지 남은 시간.</summary>
+        [Networked] public float RescueRemaining { get; set; }
+
+        /// <summary>누구든: 착륙장에서 구조 무전기로 헬기를 불렀다 (호스트가 조건을 다시 확인하고 작전을 시작한다).</summary>
+        public void RequestRescue() => RPC_RequestRescue();
+
+        [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
+        private void RPC_RequestRescue(RpcInfo info = default)
+        {
+            LastTruck.RescueDirector.HostStartRescue(info.Source);
+        }
+
         #endregion
 
         #region 정적 조회

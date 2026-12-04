@@ -120,12 +120,37 @@ namespace LastTruck.Networking
         private Vector3 _knock;   // 넉백 속도 (호스트, 맞으면 때린 쪽 반대로 잠깐 밀린다)
 
         // ---- 동굴 잠복 좀비 (CaveLurkers가 만든다): 제자리에 있다가 가까이 오면 쫓아오고, 너무 멀리 끌려가면 돌아간다
-        private const float LurkDetect = 14f, LurkLose = 28f, LurkLeash = 45f;
         private const float LurkMaxHeight = 6f;   // 굴 위 지면을 걷는 사람(높이 차가 큰 사람)은 알아채지 못한다
+        // 잠복 좀비의 인식/포기/끌려가는 한계 거리 (사냥꾼 모드는 더 넓다)
+        private float LurkDetect = 14f, LurkLose = 28f, LurkLeash = 45f;
         /// <summary>동굴 잠복 좀비인가 (트럭을 노리지 않고, 아침 정리에도 지워지지 않는다).</summary>
         [Networked] public NetworkBool Lurker { get; private set; }
         private Vector3 _home;
         private float _lurkCalmUntil;
+
+        /// <summary>
+        /// 호스트: 사냥꾼 좀비로 만든다 (구조 헬기를 기다리는 동안 몰려오는 무리, RescueDirector).
+        /// 트럭은 노리지 않고, home 근처 detect(m) 안의 플레이어를 끝까지 쫓는다. 아침 정리에도 지워지지 않는다.
+        /// </summary>
+        public void HostMakeHunter(Vector3 home, float detect, float speedMul)
+        {
+            if (!HasStateAuthority) return;
+            Lurker = true;
+            _home = home;
+            LurkDetect = detect;
+            LurkLose = detect * 1.4f;
+            LurkLeash = detect * 2.5f;
+            if (_agent != null && speedMul > 0f) _agent.speed *= speedMul;
+        }
+
+        /// <summary>호스트: 사냥꾼 좀비 + runSpeed > 0이면 그 속도로 달린다 (구조 대기 중 몰려오는 뛰는 좀비).</summary>
+        public void HostMakeHunter(Vector3 home, float detect, float speedMul, float runSpeed)
+        {
+            HostMakeHunter(home, detect, speedMul);
+            if (!HasStateAuthority || runSpeed <= 0f || _agent == null) return;
+            _agent.speed = Mathf.Max(_agent.speed, runSpeed);
+            _agent.acceleration = Mathf.Max(_agent.acceleration, runSpeed * 4f);
+        }
 
         /// <summary>호스트: 동굴 잠복 좀비로 만든다. speed > 0이면 그 속도로 달린다 (뛰는 좀비).</summary>
         public void HostMakeLurker(Vector3 home, float speed)

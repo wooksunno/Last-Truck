@@ -82,7 +82,7 @@ namespace LastTruck
 
         private void BuildCard(VisualElement root)
         {
-            _hasGate = EscapeGate.Instance != null;
+            _hasGate = StoryDirector.HasEscapeTarget;   // 헬기 착륙장(최종 엔딩) 또는 예전 게이트
 
             _card = new VisualElement { pickingMode = PickingMode.Ignore };
             _card.style.position = Position.Absolute;
@@ -767,7 +767,7 @@ namespace LastTruck
                 _arrow.style.color = open ? Green : new Color(1f, 0.5f, 0.42f, 1f);
 
                 int meters = Mathf.RoundToInt(dist);
-                _goalLabel.text = "게이트 개방!  " + meters + "m";
+                _goalLabel.text = StoryDirector.TargetShort(meters);
                 _goalLabel.style.color = Green;
             }
 
