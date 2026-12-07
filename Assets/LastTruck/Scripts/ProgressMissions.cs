@@ -68,10 +68,10 @@ namespace LastTruck
             },
             // (QA: 낮에 진행할 수 있는 임무를 먼저. "좀비 20마리"가 앞에 있으면 낮 내내 다음 안내가 막혔다)
             Have("철 원석 6개 캐기", "푸른빛 결정이 철 광맥이에요 (구리 곡괭이로 E 꾹)", ItemIds.IronOre, 6, R(ItemIds.WeaponUpgradeKit, 1)),
-            HaveAny("철제 무기 만들기", "철 제련(모닥불) → 강화 철 날(숫돌) + 나무 손잡이(정밀 절단기) → 마체테/철도끼",
+            HaveAny("철제 무기 만들기", "철 제련(모닥불) → 강화 철제 날(숫돌 연마대) + 원목 손잡이(절삭기) → 마체테/철도끼",
                 new[] { ItemIds.Machete, ItemIds.IronAxe, ItemIds.BattleAxe, ItemIds.FlameMachete, ItemIds.VibrationBlade },
                 R(ItemIds.Molotov, 3)),
-            HaveAny("갑옷 입기", "가죽 갑옷: 무두질 건조대에서 경화 가죽 4 + 젖은 가죽 2 (젖은 가죽은 좀비가 떨어뜨려요)",
+            HaveAny("갑옷 입기", "가죽 갑옷: 경화 가공 가죽 4(무두질 건조대) + 젖은 가죽 2. 젖은 가죽은 좀비가 떨어뜨려요",
                 new[] { ItemIds.LeatherArmor, ItemIds.IronPlateArmor, ItemIds.AlloyPlateArmor },
                 R(ItemIds.Steak, 3)),
             new Mission

@@ -22,7 +22,11 @@ namespace LastTruck.Networking
 
         #region 고르기
 
-        public static MonsterKind HostPickKind()
+        /// <param name="allowBigBoy">
+        /// false: 빅 보이를 고르지 않는다 (생존 조건의 강화 보스처럼 체력 8배/피해 1.8배가 따로 붙는 스폰).
+        /// 빅 보이에 그 배율까지 겹치면 트럭이 2초 만에 부서졌다. 이때는 이번 밤의 빅 보이 몫도 쓰지 않는다.
+        /// </param>
+        public static MonsterKind HostPickKind(bool allowBigBoy = true)
         {
             int night = CurrentNight;
             if (night != _night)
@@ -34,7 +38,7 @@ namespace LastTruck.Networking
             MonsterCatalog catalog = MonsterCatalog.Instance;
             MonsterWaveData wave = catalog.GetWave(night);
 
-            if (_bossesSpawned < wave.bossCount)
+            if (allowBigBoy && _bossesSpawned < wave.bossCount)
             {
                 _bossesSpawned++;
                 NetworkGameState.HostAnnounce($"{catalog.Get(MonsterKind.BigBoy).displayName}가 나타났습니다!", "거대한 좀비가 다가옵니다. 반원 공격 범위를 피하세요.");

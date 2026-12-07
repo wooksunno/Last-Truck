@@ -1,0 +1,22 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 93e36d5c2d27c5349a62769ba85115a0, type: 3}
+  m_Name: rescue_radio
+  m_EditorClassIdentifier: Assembly-CSharp::CraftingSystem.ItemData
+  itemID: rescue_radio
+  itemName: "\uAD6C\uC870 \uBB34\uC804\uAE30"
+  itemType: 2
+  isWeapon: 0
+  maxStack: 1
+  icon: {fileID: 21300000, guid: 8d7e89d53073848488a664e2f95e28aa, type: 3}
+  toolTier: 0
+  maxDurability: 0

@@ -60,7 +60,7 @@ namespace LastTruck.Networking
             }
 
             // 몬스터만 관심 영역(AOI) 대상: 멀리 있는 몬스터는 그 플레이어에게 보내지 않는다.
-            MonsterKind pickedKind = kind ?? MonsterWaveDirector.HostPickKind();
+            MonsterKind pickedKind = kind ?? MonsterWaveDirector.HostPickKind(!boss);   // 강화 보스는 빅 보이로 뽑지 않는다
             int night = MonsterWaveDirector.CurrentNight;
             NetworkObject prefab = registry.GetMonsterPrefab(pickedKind);
             NetworkObject spawned = runner.Spawn(prefab, position, rotation, PlayerRef.None,

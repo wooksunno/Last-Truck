@@ -160,7 +160,7 @@ MonoBehaviour:
     hitShape: 1
     attackRange: 2.6
     hitRadius: 4
-    truckDamageMultiplier: 1.5
+    truckDamageMultiplier: 0.5
     ranged: 0
     projectileSpeed: 16
     projectileHitRadius: 1.1
@@ -212,7 +212,7 @@ MonoBehaviour:
     hitShape: 0
     attackRange: 12
     hitRadius: 0
-    truckDamageMultiplier: 1.2
+    truckDamageMultiplier: 0.6
     ranged: 1
     projectileSpeed: 16
     projectileHitRadius: 1.1

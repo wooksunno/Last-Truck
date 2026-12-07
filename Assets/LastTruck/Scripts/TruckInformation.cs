@@ -22,6 +22,11 @@ namespace LastTruck
 
         private void Awake()
         {
+            // 기본 내구도는 강화 표(TruckUpgradeRules.Value, 1레벨 600)를 따른다.
+            // 씬/프리팹에 100으로 남아 있어서 강화 화면(600 → 750 → 900)과 실제 내구도(100 → 125 → 150)가 달랐고,
+            // 몬스터 피해(걷는 좀비 8, 중간보스 60)에 비해 너무 약해 2일차 밤에 트럭이 30여 초 만에 부서졌다.
+            maxDurability = Mathf.Max(maxDurability, CraftingSystem.TruckUpgradeRules.Value(CraftingSystem.TruckStat.Durability, 1));
+
             // 트럭 파츠/강화(상태·들이받기·포탑)를 씬마다 따로 붙이지 않도록 트럭에 자동으로 붙인다
             if (GetComponent<CraftingSystem.TruckUpgradeState>() == null) gameObject.AddComponent<CraftingSystem.TruckUpgradeState>();
             if (GetComponent<CraftingSystem.TruckRam>() == null) gameObject.AddComponent<CraftingSystem.TruckRam>();

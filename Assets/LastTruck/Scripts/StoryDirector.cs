@@ -14,10 +14,33 @@ namespace LastTruck
     /// </summary>
     public class StoryDirector : MonoBehaviour
     {
-        public const int EscapeDay = 7;   // 이 날 낮에 게이트가 열린다
+        public const int EscapeDay = 7;   // 이 날 낮부터 구조 헬기를 부를 수 있다
 
+        // 탈출 부품 3종 → 조립해서 구조 무전기 (임무 카드에는 4줄로 보인다)
         private static readonly string[] PartIds = { ItemIds.EscapeEngineCore, ItemIds.EscapeFuelTank, ItemIds.EscapeBeacon };
-        private static readonly string[] PartNames = { "엔진 코어", "연료 탱크", "신호기" };
+        private static readonly string[] PartNames = { "엔진 코어", "연료 탱크", "신호기", "구조 무전기" };
+
+        /// <summary>탈출 목표(헬기 착륙장)가 맵에 있는가.</summary>
+        public static bool HasEscapeTarget => RescueZone.Instance != null || EscapeGate.Instance != null;
+
+        /// <summary>
+        /// 구조 무전기를 이미 만들었다고 볼 수 있는가: 헬기를 불렀거나, 트럭 보관함/내 가방에 무전기가 있다.
+        /// (다른 사람 가방은 알 수 없지만, 부품 3종이 사라졌으니 그 사람이 만든 것 → 부품 칸은 그대로 채워 둔다)
+        /// </summary>
+        public static bool RadioReady
+        {
+            get
+            {
+                if (RescueDirector.State >= 1) return true;
+                ItemCatalog catalog = ItemCatalog.GetOrCreate();
+                ItemData radio = catalog != null ? catalog.GetItem(ItemIds.RescueRadio) : null;
+                if (radio == null) return false;
+                if (_instance != null && _instance.Storage() != null && _instance.Storage().GetItemCount(radio) > 0) return true;
+                Networking.NetworkPlayer me = Networking.NetworkPlayer.Local;
+                PlayerInventory bag = me != null ? me.GetComponent<PlayerInventory>() : FindFirstObjectByType<PlayerInventory>();
+                return bag != null && (bag.GetItemCount(radio) > 0 || (bag.Pouch != null && bag.Pouch.GetItemCount(radio) > 0));
+            }
+        }
 
         private static StoryDirector _instance;
         private TruckInformation _truck;
@@ -77,13 +100,14 @@ namespace LastTruck
         /// <summary>탈출 작전을 보여 줄 때인가: 모든 생존 조건을 돌파한 뒤(EscapeDay일째 낮부터). 그전에는 임무 UI에 생존 조건만 나온다.</summary>
         public static bool EscapeVisible
         {
-            get { return EscapeGate.Instance != null && GateIsOpen; }
+            get { return HasEscapeTarget && GateIsOpen; }
         }
 
-        /// <summary>트럭 보관함에 있는 탈출 부품 종류 수 (0~3).</summary>
+        /// <summary>트럭 보관함에 있는 탈출 부품 종류 수 (0~3). 무전기를 이미 만들었으면 3.</summary>
         public static int PartsHave()
         {
             if (_instance == null) return 0;
+            if (RadioReady) return PartIds.Length;
             TruckInventory storage = _instance.Storage();
             if (storage == null) return 0;
 
@@ -99,13 +123,16 @@ namespace LastTruck
 
         // ---------------------------------------------------------------- 임무 UI(MissionHud)가 쓰는 조회
 
-        public static int PartCount => PartIds.Length;
+        /// <summary>임무 카드 줄 수: 부품 3종 + 구조 무전기.</summary>
+        public static int PartCount => PartNames.Length;
         public static string PartName(int i) => PartNames[i];
 
-        /// <summary>i번째 부품이 트럭 보관함에 있는가.</summary>
+        /// <summary>i번째 줄이 준비됐는가 (부품: 트럭 보관함에 있음 / 무전기: 만들었음).</summary>
         public static bool PartOwned(int i)
         {
             if (_instance == null) return false;
+            if (RadioReady) return true;
+            if (i >= PartIds.Length) return false;
             TruckInventory storage = _instance.Storage();
             ItemCatalog catalog = ItemCatalog.GetOrCreate();
             ItemData item = catalog != null ? catalog.GetItem(PartIds[i]) : null;
@@ -115,20 +142,31 @@ namespace LastTruck
         public static Sprite PartIcon(int i)
         {
             ItemCatalog catalog = ItemCatalog.GetOrCreate();
-            ItemData item = catalog != null ? catalog.GetItem(PartIds[i]) : null;
+            string id = i < PartIds.Length ? PartIds[i] : ItemIds.RescueRadio;
+            ItemData item = catalog != null ? catalog.GetItem(id) : null;
             return item != null ? item.icon : null;
         }
 
-        /// <summary>트럭(없으면 카메라)에서 게이트까지의 거리(m)와 방위(도, +Z=북, 시계방향). 게이트가 없으면 false.</summary>
+        /// <summary>탈출 목표 위치 (헬기 착륙장, 없으면 예전 게이트).</summary>
+        private static Transform EscapeTarget => RescueZone.Instance != null ? RescueZone.Instance.transform : (EscapeGate.Instance != null ? EscapeGate.Instance.transform : null);
+
+        /// <summary>임무 카드의 짧은 목표 글 (예: "헬기 착륙장 320m").</summary>
+        public static string TargetShort(int meters) =>
+            (RescueZone.Instance != null ? (RescueDirector.State >= 1 ? "착륙장을 지켜라! " : "헬기 착륙장 ") : "게이트 개방! ") + meters + "m";
+
+        /// <summary>내 캐릭터(없으면 트럭/카메라)에서 탈출 목표까지의 거리(m)와 방위(도, +Z=북, 시계방향). 목표가 없으면 false.</summary>
         public static bool TryGateBearing(out float distance, out float bearingDegrees)
         {
             distance = 0f; bearingDegrees = 0f;
-            EscapeGate gate = EscapeGate.Instance;
-            if (gate == null || _instance == null) return false;
+            Transform target = EscapeTarget;
+            if (target == null || _instance == null) return false;
 
+            Networking.NetworkPlayer me = Networking.NetworkPlayer.Local;
             TruckInformation truck = _instance.Truck();
-            Vector3 from = truck != null ? truck.transform.position : (Camera.main != null ? Camera.main.transform.position : gate.transform.position);
-            Vector3 d = gate.transform.position - from;
+            Vector3 from = me != null ? me.transform.position
+                         : truck != null ? truck.transform.position
+                         : (Camera.main != null ? Camera.main.transform.position : target.position);
+            Vector3 d = target.position - from;
             distance = new Vector2(d.x, d.z).magnitude;
             bearingDegrees = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg;
             return true;
@@ -137,7 +175,7 @@ namespace LastTruck
         /// <summary>어떤 부품이 모자란지 (예: "연료 탱크, 신호기"). 다 있으면 빈 문자열.</summary>
         public static string MissingParts()
         {
-            if (_instance == null) return "";
+            if (_instance == null || RadioReady) return "";
             TruckInventory storage = _instance.Storage();
             ItemCatalog catalog = ItemCatalog.GetOrCreate();
             var missing = new System.Collections.Generic.List<string>();
@@ -152,6 +190,8 @@ namespace LastTruck
         /// <summary>탈출 성공 조건: 게이트 열림 + 트럭 멀쩡 + 부품 3종 + 트럭이 게이트 구역 안. (싱글/호스트가 부른다)</summary>
         public static bool EscapeConditionMet()
         {
+            // 최종 엔딩: 헬기 착륙장이 있으면 구조 헬기로만 탈출한다
+            if (RescueZone.Instance != null) return RescueDirector.EscapeConditionMet();
             if (_instance == null || EscapeGate.Instance == null || !GateIsOpen) return false;
             TruckInformation truck = _instance.Truck();
             if (truck == null || truck.IsBroken) return false;
@@ -196,6 +236,10 @@ namespace LastTruck
 
         public static string EpilogueText(int cycle)
         {
+            if (RescueZone.Instance != null)
+                return cycle + "일째, 구조 헬기가 폐허 마을을 박차고 떠올랐습니다.\n\n"
+                     + "[무전] …치직… 관제소다. 전원 탑승 확인. 살아 있었구나.\n"
+                     + "[무전] 그 다리를 건너 그 마을을 뚫고 온 건 너희가 처음이다. 집으로 가자, 생존자들.";
             return cycle + "일째, 마지막 트럭이 빛의 문을 넘었습니다.\n\n"
                  + "[무전] …치직… 관제소다. 신호 확인. 살아 있었구나.\n"
                  + "[무전] 부품을 싣고 이 지옥을 뚫고 온 건 너희가 처음이다. 환영한다, 생존자들.";
@@ -209,7 +253,8 @@ namespace LastTruck
             if (gm == null) return null;
             bool night = gm.CurrentPhase == GameManager.GamePhase.Night;
             int c = gm.CurrentCycle;
-            bool hasGate = EscapeGate.Instance != null;
+            bool hasGate = HasEscapeTarget;
+            bool heli = RescueZone.Instance != null;
 
             // 탈출 작전은 모든 생존 조건을 돌파한 뒤(EscapeDay일째)에야 알려 준다. 그전에는 밤마다 주어지는 생존 조건만 이야기한다.
             SurvivalKind kind = SurvivalDirector.KindFor(c);
@@ -217,6 +262,13 @@ namespace LastTruck
 
             if (!night)
             {
+                // 최종 엔딩 (구조 헬기)
+                if (heli && c == EscapeDay)
+                    return RadioReady
+                        ? "[무전] 모든 밤을 버텼구나! 구조 헬기를 띄울 수 있다. 무전기를 들고 동쪽 바다 건너 폐허 마을 착륙장으로 와라. 다리부터 놈들 천지다… 각오해라."
+                        : "[무전] 모든 밤을 버텼구나! 구조 헬기를 띄울 수 있다. 탈출 부품 3종으로 구조 무전기를 조립해서, 동쪽 바다 건너 폐허 마을 착륙장에서 신호를 보내라. (부족: " + MissingParts() + ")";
+                if (heli && c > EscapeDay)
+                    return "[무전] 헬기는 대기 중이다. 무전기를 들고 폐허 마을 착륙장(빛기둥)으로 와라!";
                 if (hasGate && c == EscapeDay)
                     return PartsHave() >= PartIds.Length
                         ? "[무전] 모든 밤을 버텼구나! 탈출 게이트가 열렸다. 부품은 다 실었지? 트럭을 몰아 게이트로 달려라!"
@@ -235,7 +287,9 @@ namespace LastTruck
         /// <summary>탈출 목표 한 줄 (부품 n/3 + 게이트 개방/방향/거리). 게이트가 없으면 null.</summary>
         public static string GoalLine(GameManager gm)
         {
-            if (gm == null || EscapeGate.Instance == null) return null;
+            if (gm == null) return null;
+            if (RescueZone.Instance != null) return RescueGoalLine(gm);
+            if (EscapeGate.Instance == null) return null;
 
             int have = PartsHave();
             string parts = "탈출 부품 " + have + "/" + PartIds.Length;
@@ -262,6 +316,30 @@ namespace LastTruck
                           + Mathf.RoundToInt(HorizontalDistance(from.position, EscapeGate.Instance.transform.position)) + "m";
             }
             return "게이트 개방! 트럭을 게이트로" + where + "  ·  " + parts;
+        }
+
+        /// <summary>구조 헬기 목표 한 줄: 무전기 준비 → 착륙장 방향/거리 → 버티기.</summary>
+        private static string RescueGoalLine(GameManager gm)
+        {
+            int state = RescueDirector.State;
+            if (state == 1) return "헬기 도착까지 " + Mathf.CeilToInt(RescueDirector.Remaining) + "초 · 착륙장을 지켜라!";
+            if (state >= 2) return "헬기 착륙! 착륙장 안으로 들어가면 탈출";
+
+            string radio = RadioReady ? "구조 무전기 준비됨" : "탈출 부품 " + PartsHave() + "/3 → 구조 무전기 조립";
+            if (!GateIsOpen)
+            {
+                int daysLeft = StoryDirector.EscapeDay - gm.CurrentCycle;
+                bool night = gm.CurrentPhase == GameManager.GamePhase.Night;
+                string when = night && daysLeft <= 1 ? "이 밤이 지나면 구조 헬기를 부를 수 있어요" : "구조 헬기까지 " + daysLeft + "일";
+                return when + "  ·  " + radio;
+            }
+
+            string where = "";
+            Networking.NetworkPlayer me = Networking.NetworkPlayer.Local;
+            if (me != null)
+                where = "  ·  " + Compass(me.transform.position, RescueZone.Instance.transform.position) + " "
+                      + Mathf.RoundToInt(HorizontalDistance(me.transform.position, RescueZone.Instance.transform.position)) + "m";
+            return "폐허 마을 착륙장에서 헬기를 불러라" + where + "  ·  " + radio;
         }
 
         private static readonly string[] Dirs = { "북", "북동", "동", "남동", "남", "남서", "서", "북서" };

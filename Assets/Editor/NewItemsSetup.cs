@@ -121,6 +121,9 @@ public static class NewItemsSetup
                   recipe = Assemble(ItemIds.EscapeFuelTank, "장거리 연료 탱크", 1, (ItemIds.RefinedFuel, 6), (ItemIds.ArmorPlate, 3), (ItemIds.PrecisionBarrel, 1)) },
         new Def { id = ItemIds.EscapeBeacon, name = "구조 신호기", type = ItemType.Finished, stack = 1,
                   recipe = Assemble(ItemIds.EscapeBeacon, "구조 신호기", 1, (ItemIds.HighVoltageCable, 3), (ItemIds.SuperconductorCatalyst, 2), (ItemIds.MechanicalTrigger, 2)) },
+        // 최종 아이템: 탈출 부품 3종을 조립한 구조 무전기. 만든 사람 가방으로 들어가고, 폐허 마을 헬기 착륙장에서 헬기를 부른다 (RescueDirector).
+        new Def { id = ItemIds.RescueRadio, name = "구조 무전기", type = ItemType.Finished, stack = 1,
+                  recipe = Assemble(ItemIds.RescueRadio, "구조 무전기", 1, (ItemIds.EscapeEngineCore, 1), (ItemIds.EscapeFuelTank, 1), (ItemIds.EscapeBeacon, 1)) },
         new Def { id = ItemIds.ToolRepairKit, name = "도구 수리 키트", type = ItemType.Finished, stack = 10,
                   recipe = Assemble(ItemIds.ToolRepairKit, "도구 수리 키트", 2, (ItemIds.Iron, 1), (ItemIds.Wood, 4), (ItemIds.StonePowder, 2)) },
     };
