@@ -70,7 +70,7 @@ namespace CraftingSystem
             }
 
             ItemData pumpItem = inv.SelectedSlot.item;
-            if (!inv.RemoveItem(pumpItem, 1)) return;
+            if (!inv.ConsumeHeld(pumpItem, 1)) return;
 
             // 멀티플레이: 호스트가 설치하고 모두에게 보여준다 (이미 다른 사람이 설치했으면 호스트가 아이템을 돌려준다)
             if (LastTruck.Networking.NetworkGathering.TryPlacePump(transform.position))

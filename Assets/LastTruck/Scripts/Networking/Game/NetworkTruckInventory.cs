@@ -480,9 +480,11 @@ namespace LastTruck.Networking
 
         #region UI에서 부르는 함수
 
-        /// <summary>내 가방 → 트럭.</summary>
-        /// <summary>내 가방 → 트럭. durability: 도구/무기면 넣을 "그" 도구의 남은 내구도 (칸의 CurrentDurability).</summary>
-        public static void Deposit(TruckInventory truck, PlayerInventory player, ItemData item, int count, int durability = 0)
+        /// <summary>
+        /// 내 가방 → 트럭. durability: 도구/무기면 넣을 "그" 도구의 남은 내구도 (칸의 CurrentDurability).
+        /// from: 화면에서 누른 가방 칸. 같은 아이템이 여러 칸에 있어도 이 칸에서 빠져나간다.
+        /// </summary>
+        public static void Deposit(TruckInventory truck, PlayerInventory player, ItemData item, int count, int durability = 0, InventorySlot from = null)
         {
             if (truck == null || player == null || item == null || count <= 0) return;
             _localPlayerInventory = player;
@@ -490,20 +492,20 @@ namespace LastTruck.Networking
             NetworkTruckInventory net = IsRemoteClient ? Net : null;
             if (net == null)
             {
-                MoveItems(player.Inventory, truck.Inventory, item, count, durability);
+                MoveItems(player.Inventory, truck.Inventory, item, count, durability, from);
                 return;
             }
 
             if (item.HasDurability)
             {
                 // 도구/무기는 한 개씩: 가방에서 그 도구를 먼저 빼고 닳은 정도와 함께 호스트에 요청한다
-                if (durability <= 0 || !player.Inventory.RemoveDurable(item, durability)) return;
+                if (durability <= 0 || !player.Inventory.RemoveDurable(item, durability, from)) return;
                 net.RequestDeposit(item, 1, durability);
                 return;
             }
 
             count = Mathf.Min(count, player.Inventory.GetItemCount(item));
-            if (count <= 0 || !player.Inventory.RemoveItem(item, count)) return;
+            if (count <= 0 || !player.Inventory.RemoveItem(item, count, from)) return;
             net.RequestDeposit(item, count);
         }
 
@@ -772,15 +774,16 @@ namespace LastTruck.Networking
 
         /// <summary>
         /// source → destination으로 옮긴다. 목적지에 실제로 들어간 만큼만 source에서 뺀다 (공간 부족 시 복사 방지).
+        /// from: source에서 먼저 뺄 칸 (없으면 앞 칸부터).
         /// </summary>
-        public static int MoveItems(ItemStackInventory source, ItemStackInventory destination, ItemData item, int count, int durability = 0)
+        public static int MoveItems(ItemStackInventory source, ItemStackInventory destination, ItemData item, int count, int durability = 0, InventorySlot from = null)
         {
             if (source == null || destination == null || item == null || count <= 0) return 0;
 
             // 도구/무기: 닳은 정도를 그대로 가진 "그" 도구 한 개를 옮긴다
             if (item.HasDurability && durability > 0)
             {
-                if (!source.RemoveDurable(item, durability))
+                if (!source.RemoveDurable(item, durability, from))
                     return 0;   // 그 도구가 없다 (다른 사람이 먼저 가져감) → 복사되지 않게 아무것도 하지 않는다
                 if (AddAndCount(destination, item, 1, durability) < 1)
                 {
@@ -795,7 +798,7 @@ namespace LastTruck.Networking
             if (count <= 0) return 0;
 
             int moved = AddAndCount(destination, item, count);
-            if (moved > 0) source.RemoveItem(item, moved);
+            if (moved > 0) source.RemoveItem(item, moved, from);
             if (moved < count) Debug.LogWarning("공간이 부족하여 아이템을 모두 옮기지 못했습니다.");
             return moved;
         }

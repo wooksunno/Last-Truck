@@ -125,6 +125,9 @@ namespace LastTruck
         /// <summary>해질녘 진행률 (0 한낮 ~ 1 밤). DayNightController가 해 각도를 맞춘다.</summary>
         public float NightFactor => _nightFactor;
 
+        /// <summary>내 캐릭터가 동굴 안에 있는 정도 (0 바깥 ~ 1 동굴 안). 동굴에서는 비·날씨 안개를 걷는 데 쓴다 (WeatherDirector).</summary>
+        public float CaveFactor => _caveFactor;
+
         /// <summary>날씨 안개 (0 맑음 ~ 1 짙은 안개). 짙을수록 안개가 두꺼워지고 빛·주변광이 줄어 더 어두워진다.</summary>
         public float WeatherFog
         {

@@ -13,6 +13,7 @@ namespace LastTruck.Networking
         Player = 0,  // 플레이어 채팅: "닉네임 : 내용" (닉네임 하늘색, 내용 흰색)
         System = 1,  // 시스템 알림: 노란색 (방장 변경, 접속/퇴장 등)
         Warning = 2, // 경고: 주황색 (웨이브 시작, 보스 등장 등)
+        Help = 3,    // 게임 도움말: 연두색 (HudToast.Show — 내 화면에만)
     }
 
     /// <summary>
@@ -32,6 +33,8 @@ namespace LastTruck.Networking
         {
             public string Formatted;
             public float Time;
+            public string Help;   // 도움말이면 원래 문구 (같은 문구가 이어서 오면 한 줄로 합친다)
+            public int Repeat;
         }
 
         private const int MaxStored = 60;
@@ -58,6 +61,31 @@ namespace LastTruck.Networking
             if (_instance != null) _instance._dirty = true;
         }
 
+        /// <summary>게임 화면에 채팅창이 떠 있는가 (도움말을 채팅창에 보여 줄 수 있는가).</summary>
+        public static bool IsReady => _instance != null && _instance.isActiveAndEnabled;
+
+        /// <summary>게임 도움말 한 줄 (내 화면에만). 방금 나온 것과 같은 문구면 새 줄 대신 "×2"로 합친다.</summary>
+        public static void AddHelp(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            int last = Lines.Count - 1;
+            if (last >= 0 && Lines[last].Help == text && UnityEngine.Time.unscaledTime - Lines[last].Time < ShowSeconds)
+            {
+                Line line = Lines[last];
+                // 0.3초 안에 또 온 것은 같은 안내가 매 프레임 불린 것 → 횟수를 늘리지 않는다
+                if (UnityEngine.Time.unscaledTime - line.Time > 0.3f) line.Repeat++;
+                line.Time = UnityEngine.Time.unscaledTime;
+                line.Formatted = Format(null, line.Repeat > 1 ? text + " ×" + line.Repeat : text, ChatKind.Help);
+                Lines[last] = line;
+            }
+            else
+            {
+                Lines.Add(new Line { Formatted = Format(null, text, ChatKind.Help), Time = UnityEngine.Time.unscaledTime, Help = text, Repeat = 1 });
+                if (Lines.Count > MaxStored) Lines.RemoveAt(0);
+            }
+            if (_instance != null) _instance._dirty = true;
+        }
+
         /// <summary>리치 텍스트 태그를 못 쓰게 하고 길이를 자른다.</summary>
         public static string Sanitize(string text, int maxLength)
         {
@@ -81,6 +109,8 @@ namespace LastTruck.Networking
                     return $"<color=#7FD3FF>{sender}</color> : {text}";
                 case ChatKind.Warning:
                     return $"<color=#FF9A4A>[!] {text}</color>";
+                case ChatKind.Help:
+                    return $"<color=#B9F27C>[도움말] {text}</color>";
                 default:
                     return $"<color=#FFD54A>{text}</color>";
             }

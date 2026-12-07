@@ -235,8 +235,22 @@ namespace CraftingSystem
             CharacterAbilityController ability = LastTruck.Networking.LocalPlayerLookup.AbilityController;
             var m = new LastTruck.TruckStorageView.CraftModel { title = "제작", onClose = ClosePopup, tabs = BuildToolkitTabs(inv, 1) };
 
-            // 분류 (레시피가 있는 분류만)
-            List<int> cats = TruckCraftView.AvailableCategories(craft);
+            System.Func<RecipeData, bool> installed = r => r != null && r.output != null && TruckFacilities.IsInstalledFacilityItem(inv, r.output.item);
+            System.Func<RecipeData, bool> canCraft = r => !installed(r) && inv.HasIngredients(r, ability);
+
+            // 지금 만들 수 있는 것만 보여 준다 (전체 목록과 필요한 재료는 도감에서 본다)
+            var craftable = new List<RecipeData>();
+            var catSet = new SortedSet<int>();
+            foreach (RecipeData r in craft.Recipes)
+            {
+                if (r == null || r.output == null || r.output.item == null || !canCraft(r)) continue;
+                craftable.Add(r);
+                catSet.Add(TruckCodexView.CategoryOf(r.output.item));
+            }
+            if (_selectedRecipe != null && !craftable.Contains(_selectedRecipe)) _selectedRecipe = null;   // 재료를 다 써서 목록에서 빠졌다
+
+            // 분류 (만들 수 있는 것이 있는 분류만)
+            var cats = new List<int>(catSet);
             int cur = cats.Contains(_craftCat) ? _craftCat : (cats.Count > 0 ? cats[0] : 0);
             ItemCatalog catalog = ItemCatalog.GetOrCreate();
             foreach (int c in cats)
@@ -252,13 +266,9 @@ namespace CraftingSystem
             }
             m.accent = TruckCodexView.CategoryColors[Mathf.Clamp(cur, 0, TruckCodexView.CategoryColors.Length - 1)];
 
-            System.Func<RecipeData, bool> installed = r => r != null && r.output != null && TruckFacilities.IsInstalledFacilityItem(inv, r.output.item);
-            System.Func<RecipeData, bool> canCraft = r => !installed(r) && inv.HasIngredients(r, ability);
-
             // 카드
-            foreach (RecipeData r in craft.Recipes)
+            foreach (RecipeData r in craftable)
             {
-                if (r == null || r.output == null || r.output.item == null) continue;
                 if (TruckCodexView.CategoryOf(r.output.item) != cur) continue;
                 RecipeData captured = r;
                 m.cards.Add(new LastTruck.TruckStorageView.CraftCard
@@ -359,13 +369,14 @@ namespace CraftingSystem
                     {
                         if (captured.item.maxStack <= 1)
                         {
-                            TransferItem(pouch.Inventory, player.Inventory, captured.item, captured.count, captured.CurrentDurability);
+                            TransferItem(pouch.Inventory, player.Inventory, captured.item, captured.count, captured.CurrentDurability, captured);
                             _withdrawItem = null;
                         }
                         else
                         {
                             _withdrawItem = captured.item;
                             _withdrawMax = captured.count;
+                            _withdrawSlot = captured;
                         }
                         ShowPopup("가죽 파우치", BuildPouchContent);
                     },
@@ -384,7 +395,7 @@ namespace CraftingSystem
                     m.withdrawDefault = Mathf.Clamp(_withdrawMax, 1, have);
                     m.onWithdraw = amount =>
                     {
-                        TransferItem(pouch.Inventory, player.Inventory, item, Mathf.Clamp(amount, 1, have));
+                        TransferItem(pouch.Inventory, player.Inventory, item, Mathf.Clamp(amount, 1, have), from: _withdrawSlot);
                         _withdrawItem = null;
                         ShowPopup("가죽 파우치", BuildPouchContent);
                     };

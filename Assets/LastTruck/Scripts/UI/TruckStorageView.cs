@@ -410,7 +410,7 @@ namespace LastTruck
             var grid = new VisualElement();
             grid.AddToClassList("tw-grid");
             foreach (CraftCard c in m.cards) grid.Add(MakeCraftCard(c, m.accent));
-            if (m.cards.Count == 0) grid.Add(MakeLabel("만들 수 있는 아이템이 없어요", "tw-empty"));
+            if (m.cards.Count == 0) grid.Add(MakeLabel("지금 만들 수 있는 아이템이 없어요. 재료를 더 모아 보세요 (필요한 재료는 도감에서 볼 수 있어요)", "tw-empty"));
             _gridScroll.Add(grid);
             listPanel.Add(_gridScroll);
             body.Add(listPanel);
@@ -422,7 +422,7 @@ namespace LastTruck
             body.Add(detail);
             BuildCraftDetail(detail, m);
 
-            _hoverLabel = MakeLabel("트럭 보관함과 내 인벤토리에 있는 재료로 만들어요. 초록 점 = 지금 만들 수 있음", "tw-hint");
+            _hoverLabel = MakeLabel("트럭 보관함과 내 인벤토리에 있는 재료로 지금 만들 수 있는 것만 보여요. 나머지는 도감에서 확인하세요", "tw-hint");
             frame.Add(_hoverLabel);
 
             EndWindow(m.tabs);

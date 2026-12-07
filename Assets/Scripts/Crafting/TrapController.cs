@@ -79,7 +79,7 @@ namespace CraftingSystem
 
         private void PlaceTrap(ItemData item)
         {
-            if (!_inventory.RemoveItem(item, 1))
+            if (!_inventory.ConsumeHeld(item, 1))
                 return;
 
             // 바리케이드/돌 방벽: 캐릭터 앞에 세운다

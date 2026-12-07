@@ -84,6 +84,7 @@ namespace CraftingSystem
             }
         }
 private int _withdrawMax;
+        private InventorySlot _withdrawSlot;   // 배낭에서 꺼내려고 누른 칸 (같은 아이템이 여러 칸이면 이 칸에서 먼저 뺀다)
 
         private enum CraftingCategory
         {
@@ -774,7 +775,7 @@ private void ShowPopup(string title, System.Action builder)
             if (_activeTruck != null && !empty)
             {
                 // 멀티플레이: 호스트에게 요청 (모든 플레이어의 트럭 창에 반영된다)
-                LastTruck.Networking.TruckInventorySync.Deposit(_activeTruck.TruckInventory, playerInventory, slot.item, slot.count, slot.CurrentDurability);
+                LastTruck.Networking.TruckInventorySync.Deposit(_activeTruck.TruckInventory, playerInventory, slot.item, slot.count, slot.CurrentDurability, slot);
                 ShowPopup("트럭 거점", BuildTruckContent);
             }
             else if (_activePouch != null && !empty)
@@ -782,7 +783,7 @@ private void ShowPopup(string title, System.Action builder)
                 if (slot.item.itemID == ItemIds.LeatherPouchBackpack)
                     LastTruck.HudToast.Show("배낭을 배낭 안에 넣을 수는 없어요");
                 else
-                    TransferItem(playerInventory.Inventory, _activePouch.Inventory, slot.item, slot.count, slot.CurrentDurability);
+                    TransferItem(playerInventory.Inventory, _activePouch.Inventory, slot.item, slot.count, slot.CurrentDurability, slot);
                 ShowPopup("가죽 파우치", BuildPouchContent);
             }
             else
@@ -822,40 +823,30 @@ private void ShowPopup(string title, System.Action builder)
                     if (_activeTruck != null)
                     {
                         // 멀티플레이: 호스트에게 요청 (모든 플레이어의 트럭 창에 반영된다). 도구/무기는 닳은 정도도 같이 넘긴다.
-                        LastTruck.Networking.TruckInventorySync.Deposit(_activeTruck.TruckInventory, playerInventory, captured.item, captured.count, captured.CurrentDurability);
+                        LastTruck.Networking.TruckInventorySync.Deposit(_activeTruck.TruckInventory, playerInventory, captured.item, captured.count, captured.CurrentDurability, captured);
                         ShowPopup("트럭 거점", BuildTruckContent);
                     }
                     else if (_activePouch != null)
                     {
-                        TransferItem(playerInventory.Inventory, _activePouch.Inventory, captured.item, captured.count, captured.CurrentDurability);
+                        TransferItem(playerInventory.Inventory, _activePouch.Inventory, captured.item, captured.count, captured.CurrentDurability, captured);
                         ShowPopup("가죽 파우치", BuildPouchContent);
                     }
                 }, isSelected, slot.DurabilityRatio);
             }
         }
 
-        private static void TransferItem(ItemStackInventory source, ItemStackInventory destination, ItemData item, int count, int durability = 0)
+        /// <summary>from: source에서 먼저 뺄 칸 (화면에서 누른 칸).</summary>
+        private static void TransferItem(ItemStackInventory source, ItemStackInventory destination, ItemData item, int count, int durability = 0, InventorySlot from = null)
         {
             if (source == null || destination == null || item == null || count <= 0)
                 return;
 
-            // 도구/무기는 닳은 정도를 그대로 가진 "그" 도구를 옮긴다
-            if (item.HasDurability && durability > 0)
-            {
-                if (!source.RemoveDurable(item, durability))
-                    return;
-                if (!destination.AddItem(item, 1, durability))
-                {
-                    source.AddItem(item, 1, durability);   // 목적지가 꽉 찼다 → 되돌린다
-                    Debug.LogWarning("공간이 부족하여 아이템을 이동할 수 없습니다.");
-                }
-                return;
-            }
-
-            if (destination.AddItem(item, count))
-                source.RemoveItem(item, count);
-            else
-                Debug.LogWarning("공간이 부족하여 아이템을 이동할 수 없습니다.");
+            // 실제로 들어간 개수만큼만 원래 칸에서 뺀다 (AddItem은 공간이 모자라면 일부만 넣고 false라서, 예전에는 그만큼 복사됐다)
+            int moved = LastTruck.Networking.TruckInventorySync.MoveItems(source, destination, item, count, durability, from);
+            if (moved <= 0)
+                LastTruck.HudToast.Show("자리가 없어서 " + item.itemName + "을(를) 옮기지 못했어요");
+            else if (moved < count)
+                LastTruck.HudToast.Show("자리가 모자라서 " + item.itemName + " " + moved + "개만 옮겼어요");
         }
 
         private void BuildFacilityContent()
@@ -1035,13 +1026,14 @@ private void BuildPouchContent()
                 {
                     if (captured.item != null && captured.item.maxStack <= 1 && _activePlayer != null)
                     {
-                        TransferItem(_activePouch.Inventory, _activePlayer.Inventory, captured.item, captured.count, captured.CurrentDurability);
+                        TransferItem(_activePouch.Inventory, _activePlayer.Inventory, captured.item, captured.count, captured.CurrentDurability, captured);
                         ShowPopup("가죽 파우치", BuildPouchContent);
                         return;
                     }
 
                     _withdrawItem = captured.item;
                     _withdrawMax = captured.count;
+                    _withdrawSlot = captured;
                     ShowPopup("가죽 파우치", BuildPouchContent);
                 }, false, slot.DurabilityRatio);
             }
@@ -1098,7 +1090,7 @@ private void CreatePouchWithdrawPrompt(RectTransform parent, PouchInventory pouc
                 if (!int.TryParse(field.text, out int amount))
                     amount = 1;
                 amount = Mathf.Clamp(amount, 1, max);
-                TransferItem(pouchInv.Inventory, _activePlayer.Inventory, item, amount);
+                TransferItem(pouchInv.Inventory, _activePlayer.Inventory, item, amount, from: _withdrawSlot);
                 _withdrawItem = null;
                 ShowPopup("가죽 파우치", BuildPouchContent);
             });
@@ -1882,6 +1874,7 @@ private void CreatePouchWithdrawPrompt(RectTransform parent, PouchInventory pouc
 
                     //bool canCraft = truckInv != null && truckInv.HasIngredients(recipe);
                     bool canCraft = truckInv != null && truckInv.HasIngredients(recipe, abilityController);
+                    if (!canCraft) continue;   // 지금 만들 수 있는 것만 보여 준다 (전체 목록은 도감)
                     RecipeData captured = recipe;
                     CreateCraftIconView(grid, recipe, canCraft, () =>
                     {
@@ -2123,7 +2116,7 @@ private void CreatePouchWithdrawPrompt(RectTransform parent, PouchInventory pouc
             m.slotHeader = "가공 칸 " + slotCount + "개 (최대 " + TruckFacilities.MaxSlots + "칸) · 칸당 " + TruckProcessingLocal.MaxPerSlot + "개";
             m.slotHint = _selectedProcessRecipe != null
                 ? "선택: " + _selectedProcessRecipe.GetDisplayName() + "  →  칸을 누를 때마다 1개씩 넣습니다 (같은 재료 칸에 쌓임)"
-                : "왼쪽에서 아이템을 누르면 빈 칸에 들어가요. 아래 칸을 누르면 그 칸의 가공 모습이 크게 나오고, 거기서 받기/취소를 할 수 있어요.";
+                : "왼쪽에서 아이템을 누르면 칸에 들어가요. 같은 아이템은 한 칸에 겹쳐 쌓여요. 아래 칸을 누르면 그 칸의 가공 모습이 크게 나오고, 거기서 받기/취소를 할 수 있어요.";
             m.slots = new List<TruckProcessView.SlotInfo>();
             for (int i = 0; i < slotCount; i++)
             {
@@ -2207,7 +2200,7 @@ private void CreatePouchWithdrawPrompt(RectTransform parent, PouchInventory pouc
             if (EnsureToolkitWindow())
             {
                 m.listTitle = "인벤토리";   // 새 화면: 레시피 카드가 아니라 내가 가진 아이템 (도감에 가공법이 다 나온다)
-                m.listHint = "가공할 아이템을 누를 때마다 1개씩 칸에 들어가 가공이 시작돼요 (칸당 " + TruckProcessingLocal.MaxPerSlot + "개). 가공법이 없는 아이템은 눌러도 아무 일도 없어요.";
+                m.listHint = "가공할 아이템을 누를 때마다 1개씩 들어가고, 같은 아이템은 한 칸에 겹쳐 쌓여요 (칸당 " + TruckProcessingLocal.MaxPerSlot + "개). 가공법이 없는 아이템은 눌러도 아무 일도 없어요.";
                 _truckRefs = null;
                 _storageView.ShowProcess(m, BuildToolkitTabs(truckInv, 2), ClosePopup);
                 _storageToolkitActive = true;
@@ -2327,7 +2320,7 @@ private void CreatePouchWithdrawPrompt(RectTransform parent, PouchInventory pouc
         }
 
         /// <summary>
-        /// 누를 때마다 재료 1개를 넣는다. 빈 칸이 있으면 거기에, 없으면 같은 재료를 가공 중인 자리 있는 칸에.
+        /// 누를 때마다 재료 1개를 넣는다. 같은 재료를 가공 중인 칸에 겹쳐 쌓고, 없거나 그 칸이 가득 찼을 때만 빈 칸을 쓴다.
         /// 재료가 모자라거나 칸이 가득 찼으면 이유를 알려 준다.
         /// </summary>
         private void PlaceAuto(RecipeData recipe)
@@ -2371,12 +2364,8 @@ private void CreatePouchWithdrawPrompt(RectTransform parent, PouchInventory pouc
             }
 
             // 누를 때마다 1개씩 넣는다 (한 번에 다 넣는 방식은 피드백으로 되돌렸다).
-            // 넣을 칸: 빈 칸 먼저(여러 칸이 동시에 돈다), 없으면 같은 재료를 가공 중인 자리 있는 칸.
-            int target = -1;
-            for (int i = 0; i < count && target < 0; i++)
-                if (ProcSlot(fac, i).IsEmpty) target = i;
-            if (target < 0) target = plan[0].Key;
-            PlaceProcessing(fac, target, recipe);
+            // 넣을 칸: 같은 재료를 가공 중인 칸에 겹쳐 쌓는다 (plan의 앞쪽), 없으면 빈 칸.
+            PlaceProcessing(fac, plan[0].Key, recipe);
         }
 
         /// <summary>완성된 칸을 한꺼번에 받는다.</summary>

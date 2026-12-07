@@ -500,7 +500,7 @@ namespace CraftingSystem
                 return false;
             }
 
-            HudToast.Show("+" + take + " " + _item.itemName);
+            HudToast.ShowOnScreen("+" + take + " " + _item.itemName);
             _count -= take;
             if (_count <= 0)
             {

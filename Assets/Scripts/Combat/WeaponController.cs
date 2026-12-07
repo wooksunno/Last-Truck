@@ -741,8 +741,9 @@ namespace Combat
             {
                 ItemIds.WoodSpear, new WeaponStats
                 {
-                    behavior = WeaponBehavior.MeleeArc, damage = 15, range = 2.0f, cooldown = 0.5f,
-                    coneAngle = 100f, effectColor = new Color(0.6f, 0.5f, 0.3f),
+                    // 찌르기: 앞쪽만 좁게 맞는다. 첫 무기인데 사거리(2m)까지 가장 길어서 다른 근접 무기보다 좋았다 → 줄임
+                    behavior = WeaponBehavior.MeleeArc, damage = 13, range = 1.5f, cooldown = 0.55f,
+                    coneAngle = 60f, effectColor = new Color(0.6f, 0.5f, 0.3f),
                 }
             },
             {
@@ -890,7 +891,7 @@ namespace Combat
 
         // ───── 도구로 때리기 ─────
         // 곡괭이·드릴·호미·펌프 같은 도구도 손에 든 채로 휘둘러 때릴 수 있다.
-        // 세기: 맨손(8, 0.5초 → 초당 16) < 도구(10~14, 0.55초 → 초당 18~25) < 가장 약한 무기(나무 창 초당 30).
+        // 세기: 맨손(8, 0.5초 → 초당 16) < 도구(10~14, 0.55초 → 초당 18~25) < 가장 약한 무기(나무 창 초당 24, 칼 초당 60).
         // 적을 맞혔을 때만 도구 내구도가 1 닳는다 (근접 무기와 같은 규칙).
         private static readonly Dictionary<string, int> ToolHitDamage = new Dictionary<string, int>
         {
@@ -1176,7 +1177,7 @@ namespace Combat
                                 FireGrenade(stats, aimTarget);
                                 PlayAttackAnim("AtkThrow");
                                 StartAttackRecovery(stats.cooldown);
-                                _inventory.RemoveItem(selected, 1);   // 1회용: 던지는 즉시 1개 소모
+                                _inventory.ConsumeHeld(selected, 1);   // 1회용: 던지는 즉시 1개 소모
                             }
                         }
                     }
@@ -1190,7 +1191,7 @@ namespace Combat
                             PlayAttackAnim("AtkThrow");
                             StartAttackRecovery(stats.cooldown);
                             // 1회용 소모품: 던지는 즉시 인벤토리에서 1개 소모되어 사라진다.
-                            _inventory.RemoveItem(selected, 1);
+                            _inventory.ConsumeHeld(selected, 1);
                         }
                     }
                     break;

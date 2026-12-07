@@ -4,7 +4,9 @@ using UnityEngine.UI;
 namespace LastTruck
 {
     /// <summary>
-    /// 화면 아래쪽에 잠깐 떴다 사라지는 안내 문구 (예: "밤에는 트럭을 운전할 수 없습니다").
+    /// 게임 도움말/안내 문구 (예: "밤에는 트럭을 운전할 수 없습니다").
+    ///  - Show: 게임 중에는 왼쪽 아래 채팅창에 한 줄로 나온다 (트럭 창처럼 큰 창이 열려 있으면 채팅이 가려지므로 화면에도 띄운다).
+    ///  - ShowOnScreen: 채팅창 말고 화면 아래쪽에 잠깐 떴다 사라진다 (아이템 줍기, 입질처럼 바로 봐야 하는 것).
     /// 사용: HudToast.Show("문구");  — 씬에 따로 만들어 둘 것이 없다(처음 부를 때 자동 생성).
     /// </summary>
     public class HudToast : MonoBehaviour
@@ -16,6 +18,21 @@ namespace LastTruck
         private float _hideAt;
 
         public static void Show(string message, float seconds = 2.5f)
+        {
+            if (string.IsNullOrEmpty(message))
+                return;
+
+            if (Networking.ChatHud.IsReady)
+            {
+                Networking.ChatHud.AddHelp(message);
+                CraftingSystem.GameUIController ui = CraftingSystem.GameUIController.Instance;
+                if (ui == null || !ui.IsOwnPopupOpen) return;
+            }
+            ShowOnScreen(message, seconds);
+        }
+
+        /// <summary>채팅창이 아니라 화면에 바로 띄운다.</summary>
+        public static void ShowOnScreen(string message, float seconds = 2.5f)
         {
             if (string.IsNullOrEmpty(message))
                 return;

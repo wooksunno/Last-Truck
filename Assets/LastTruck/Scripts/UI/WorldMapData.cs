@@ -20,7 +20,9 @@ namespace LastTruck
 
         public const float RevealRadius = 42f;     // 지나갈 때 밝혀지는 반경 (m)
         private const float CellSize = 4f;         // 탐색 칸 크기 (m)
-        private static readonly Color32 FogColor = new Color32(18, 21, 30, 255);
+        // 안 가 본 곳을 덮는 어둠. 완전히 가리지 않아서 처음부터 지도 윤곽은 다 보이고, 가 보면 밝아진다.
+        private const byte FogAlpha = 178;
+        private static readonly Color32 FogColor = new Color32(14, 17, 26, FogAlpha);
 
         private static Texture2D _map;
         private static bool _mapTried;
@@ -107,7 +109,7 @@ namespace LastTruck
                     if (_explored[i] < 128 && v >= 128) _exploredCells++;
                     _explored[i] = v;
                     Color32 c = FogColor;
-                    c.a = (byte)(255 - v);
+                    c.a = (byte)(FogAlpha * (255 - v) / 255);
                     _fogPixels[i] = c;
                     changed = true;
                 }

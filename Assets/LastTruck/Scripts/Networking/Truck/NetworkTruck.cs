@@ -676,18 +676,20 @@ namespace LastTruck.Networking
         /// 트럭 수리(TruckRepair). 멀티플레이 클라이언트면 호스트에게 요청하고 true,
         /// 싱글/호스트면 false (호출한 쪽에서 바로 수리하면 호스트 값이 모두에게 동기화된다).
         /// </summary>
-        public static bool RequestRepair()
+        public static bool RequestRepair(float amount)
         {
             if (!GameLauncher.IsOnlineSession || !IsReady || Instance.HasStateAuthority) return false;
-            Instance.RPC_RequestRepair();
+            Instance.RPC_RequestRepair(amount);
             return true;
         }
 
         [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
-        private void RPC_RequestRepair(RpcInfo info = default)
+        private void RPC_RequestRepair(float amount, RpcInfo info = default)
         {
             if (!RpcGuard.Allow(Runner, info.Source, nameof(RPC_RequestRepair), 15)) return;
-            if (FindTruck() && _info != null) _info.Repair(_info.MaxDurability);
+            if (float.IsNaN(amount)) return;
+            amount = Mathf.Clamp(amount, 0f, CraftingSystem.TruckRepair.MaxRepairAmount);   // 정해진 양보다 많이 고칠 수 없다
+            if (amount > 0f && FindTruck() && _info != null) _info.Repair(amount);
         }
 
         [Rpc(RpcSources.All, RpcTargets.StateAuthority)]

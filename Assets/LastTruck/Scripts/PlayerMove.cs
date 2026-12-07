@@ -36,9 +36,9 @@ namespace LastTruck
 
         [Header("물 / 수영 (싱글플레이. 멀티플레이는 NetworkPlayerMovement)")]
         [Tooltip("발이 물 표면 아래로 이만큼(m) 넘게 잠기면 수영을 시작한다.")]
-        [SerializeField] private float swimEnterDepth = 0.95f;
+        [SerializeField] private float swimEnterDepth = 0.6f;
         [Tooltip("수영 중 발이 이만큼(m)보다 덜 잠기면(바닥이 얕아지면) 다시 걷는다.")]
-        [SerializeField] private float swimExitDepth = 0.72f;
+        [SerializeField] private float swimExitDepth = 0.42f;
         [Tooltip("제자리 헤엄칠 때 발이 물 표면 아래 있을 높이 (m).")]
         [SerializeField] private float swimFloatDepth = 1.0f;
         [Tooltip("앞으로 헤엄칠 때 발 기준 높이 (m).")]
@@ -81,7 +81,7 @@ namespace LastTruck
         private float _speedMultiplier = 1f;
 
         private bool _isCursorUnlocked = false;
-        private bool _mapCursor;   // 지도(M)가 커서를 원한다
+        private bool _mapCursor;   // 지도(M)가 커서를 원한다 (값이 바뀐 순간을 알아채는 용도)
 
         private bool _isUIOpen = false;
         public bool IsUIOpen
@@ -443,12 +443,31 @@ namespace LastTruck
             }
         }
 
+        /// <summary>지도(M)를 닫았다: Alt로 풀어 둔 커서까지 함께 잠가서 바로 시점을 돌릴 수 있게 한다.</summary>
+        public void LockCursorAfterMap()
+        {
+            _isCursorUnlocked = false;
+            _mapCursor = false;
+            UpdateCursorState();
+        }
+
+        /// <summary>
+        /// 다른 창에 갔다 돌아왔을 때 (Alt+Tab): Alt를 누른 것 때문에 '자유 커서'가 켜진 채 남지 않게 하고 커서를 다시 잠근다.
+        /// </summary>
+        private void OnApplicationFocus(bool focused)
+        {
+            if (!focused || !isActiveAndEnabled) return;
+            if (_networkControlled && !IsLocalNetworkPlayer) return;
+            _isCursorUnlocked = false;
+            UpdateCursorState();
+        }
+
         /// <summary>
         /// 카메라 및 마우스 커서 상태 제어
         /// </summary>
         public void UpdateCursorState()
         {
-            bool unlockCursor = _isCursorUnlocked || _isUIOpen || _mapCursor;
+            bool unlockCursor = _isCursorUnlocked || _isUIOpen || MinimapView.WantsCursor;
 
             if (unlockCursor)
             {
@@ -500,7 +519,7 @@ namespace LastTruck
             Vector3 targetVelocity = moveVec * currentSpeed;
 
             // 물: 깊으면 헤엄치고(중력 대신 물 표면 근처에 떠 있다), 얕으면 물을 헤치며 느리게 걷는다.
-            // 들어갈 때(0.95m)와 나올 때(0.72m) 기준을 달리 해서 물가에서 수영/걷기가 깜빡이지 않게 한다.
+            // 들어갈 때(0.6m)와 나올 때(0.42m) 기준을 달리 해서 물가에서 수영/걷기가 깜빡이지 않게 한다.
             _waterDepth = WaterSurfaces.Depth(transform.position, out float waterSurfaceY);
             _swimming = Time.time >= _swimPauseUntil && (_swimming ? _waterDepth > swimExitDepth : _waterDepth > swimEnterDepth);
             if (_swimming)

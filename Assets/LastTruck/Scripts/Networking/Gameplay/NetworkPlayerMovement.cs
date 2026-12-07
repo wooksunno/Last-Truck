@@ -70,10 +70,10 @@ namespace LastTruck.Networking
         [Networked] private int JumpCount { get; set; }
 
         [Header("물 / 수영")]
-        [Tooltip("발이 물 표면 아래로 이만큼(m) 넘게 잠기면 수영을 시작한다 (캐릭터 키 약 1.4m, 가슴 높이).")]
-        [SerializeField] private float swimEnterDepth = 0.95f;
+        [Tooltip("발이 물 표면 아래로 이만큼(m) 넘게 잠기면 수영을 시작한다 (캐릭터 키 약 1.4m, 허리 높이. 연못 대부분이 1m도 안 돼서 더 높이면 수영을 못 한다).")]
+        [SerializeField] private float swimEnterDepth = 0.6f;
         [Tooltip("수영 중 발이 이만큼(m)보다 덜 잠기면(바닥이 얕아지면) 다시 걷는다.")]
-        [SerializeField] private float swimExitDepth = 0.72f;
+        [SerializeField] private float swimExitDepth = 0.42f;
         [Tooltip("제자리 헤엄칠 때 발이 물 표면 아래 있을 높이 (m). 클수록 몸이 깊이 잠긴다.")]
         [SerializeField] private float swimFloatDepth = 1.0f;
         [Tooltip("앞으로 헤엄칠 때(몸이 눕는다) 발 기준 높이 (m).")]
@@ -323,7 +323,7 @@ namespace LastTruck.Networking
             SetSeatedCollision(false);
 
             // 물: 발이 물 표면 아래 얼마나 잠겼나. 깊으면 수영 (호스트와 내 컴퓨터가 같은 위치로 같은 값을 계산한다).
-            // 들어갈 때(0.95m)와 나올 때(0.72m) 기준을 달리 해서 물가에서 수영/걷기가 깜빡이지 않게 한다.
+            // 들어갈 때(0.6m)와 나올 때(0.42m) 기준을 달리 해서 물가에서 수영/걷기가 깜빡이지 않게 한다.
             float waterDepth = WaterSurfaces.Depth(transform.position, out float waterSurfaceY);
             IsSwimming = IsSwimming ? waterDepth > swimExitDepth : waterDepth > swimEnterDepth;
 
