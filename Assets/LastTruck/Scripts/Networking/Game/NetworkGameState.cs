@@ -403,11 +403,14 @@ namespace LastTruck.Networking
                 ? "트럭이 파괴되었습니다."
                 : "모든 플레이어가 기절했습니다.";
 
-            SystemUI.Alert("게임 오버", message, () =>
+            // 설정 창과 같은 디자인의 알림 (못 만들면 예전 팝업)
+            System.Action leave = () =>
             {
                 GameLauncher current = GameLauncher.Instance;
                 if (current != null) current.LeaveAfterGameOver();
-            }, "방 목록으로");
+            };
+            if (!LastTruck.SettingsMenu.ShowAlert("게임 오버", message, "방 목록으로", leave))
+                SystemUI.Alert("게임 오버", message, leave, "방 목록으로");
         }
 
         #endregion
@@ -464,10 +467,17 @@ namespace LastTruck.Networking
             text = ChatHud.Sanitize(text, ChatMaxLength);
             if (string.IsNullOrEmpty(text)) return;
 
-            // "/"로 시작하면 테스트 명령 (호스트가 실행하고 결과를 모두에게 알린다)
+            // "/"로 시작하면 개발자 명령: 방장만 쓸 수 있다 (호스트가 실행하고 결과를 모두에게 알린다)
             if (text.StartsWith("/"))
             {
-                string reply = DebugCommands.HostExecute(text, SenderName(info.Source));
+                bool fromHost = info.Source == PlayerRef.None || info.Source == Runner.LocalPlayer;
+                if (!fromHost)
+                {
+                    RPC_ChatTo(info.Source, string.Empty, "개발자 명령은 방장만 쓸 수 있어요.", (int)ChatKind.System);
+                    return;
+                }
+                PlayerRef commandSender = info.Source == PlayerRef.None ? Runner.LocalPlayer : info.Source;
+                string reply = DebugCommands.HostExecute(text, SenderName(info.Source), commandSender);
                 if (!string.IsNullOrEmpty(reply)) RPC_Chat(string.Empty, reply, (int)ChatKind.System);
                 return;
             }
@@ -496,6 +506,34 @@ namespace LastTruck.Networking
         private void RPC_Chat(string sender, string text, int kind)
         {
             ChatHud.AddLocal(sender, text, (ChatKind)kind);
+        }
+
+        /// <summary>호스트 → 한 사람에게만 채팅 줄 (예: 방장이 아닌 사람이 개발자 명령을 쳤을 때).</summary>
+        [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+        private void RPC_ChatTo([RpcTarget] PlayerRef target, string sender, string text, int kind)
+        {
+            ChatHud.AddLocal(sender, text, (ChatKind)kind);
+        }
+
+        /// <summary>개발자 명령(/weather): 모두의 날씨를 바꾼다 (kind &lt; 0 = 자동). 호스트에서만.</summary>
+        public void HostSetWeather(int kind)
+        {
+            if (Object == null || !Object.IsValid || !HasStateAuthority) return;
+            RPC_SetWeather(kind);
+        }
+
+        [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+        private void RPC_SetWeather(int kind)
+        {
+            LastTruck.WeatherDirector.SetOverride(kind < 0 ? (LastTruck.WeatherKind?)null : (LastTruck.WeatherKind)kind);
+        }
+
+        /// <summary>개발자 명령(/ending): 탈출 성공으로 게임을 끝내 엔딩을 띄운다. 이미 끝났으면 false. 호스트에서만.</summary>
+        public bool HostForceEnding()
+        {
+            if (Object == null || !Object.IsValid || !HasStateAuthority || GameOver != 0) return false;
+            GameOver = (int)GameOverReason.Escaped;
+            return true;
         }
 
         [Rpc(RpcSources.StateAuthority, RpcTargets.All)]

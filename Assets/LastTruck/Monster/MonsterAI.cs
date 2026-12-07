@@ -102,9 +102,11 @@ public class MonsterAI : MonoBehaviour
             playerTarget = playerObj.transform;
             _targetStats = playerObj.GetComponentInParent<LastTruck.PlayerStats>();
         }
-        else
+        else if (GetComponent<LastTruck.Networking.NetworkMonster>() == null)
         {
-            Debug.LogError("씬에 'Player' 태그를 가진 오브젝트가 없습니다!");
+            // 멀티플레이 몬스터(NetworkMonster)는 이 AI를 쓰지 않으므로 알리지 않는다.
+            // (LogError면 에디터 Error Pause가 켜져 있을 때 게임이 멈춘다 → 경고로)
+            Debug.LogWarning("씬에 'Player' 태그를 가진 오브젝트가 없습니다!");
         }
 
         if (agent != null) agent.stoppingDistance = Mathf.Max(agent.stoppingDistance, attackRange * 0.9f);

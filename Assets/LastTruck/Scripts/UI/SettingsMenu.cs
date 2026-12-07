@@ -28,6 +28,8 @@ namespace LastTruck
         public static void Toggle()
         {
             Ensure();
+            // 알림(게임 오버/엔딩) 중에는 ESC로 닫지 않는다 (버튼으로만)
+            if (_instance._open && _instance._alertMode) return;
             // 나가기 확인 중에 ESC = 설정 화면으로 돌아가기
             if (_instance._open && _instance._confirmShown) { _instance.ShowConfirm(false); return; }
             if (_instance._open) _instance.Close(); else _instance.Open();
@@ -99,9 +101,10 @@ namespace LastTruck
 
         // ------------------------------------------------------------------ 화면
 
-        private bool _built, _open, _confirmShown;
-        private VisualElement _root, _panel, _confirm;
-        private Label _confirmMessage;
+        private bool _built, _open, _confirmShown, _alertMode;
+        private VisualElement _root, _panel, _confirm, _confirmButtons;
+        private Label _confirmTitle, _confirmMessage, _confirmHint;
+        private static readonly Color TitleGold = new Color(1f, 0.8f, 0.34f);
         private StyleFontDefinition _font;
         private LastTruckUiSkin _skin;
 
@@ -126,6 +129,7 @@ namespace LastTruck
             if (!_built) Build();
             if (!_built) return;
             _open = true;
+            _alertMode = false;
             ShowConfirm(false);
             Refresh();
             _root.style.display = DisplayStyle.Flex;
@@ -137,6 +141,7 @@ namespace LastTruck
         {
             if (!_open) return;
             _open = false;
+            _alertMode = false;
             if (_root != null) _root.style.display = DisplayStyle.None;
             SetPlayerUiOpen(false);
         }
@@ -245,13 +250,14 @@ namespace LastTruck
             else _confirm.style.backgroundColor = new Color(0.16f, 0.11f, 0.08f, 0.97f);
             _root.Add(_confirm);
 
-            Label title = MakeLabel("게임 나가기", 40, new Color(1f, 0.8f, 0.34f), true);
+            Label title = MakeLabel("게임 나가기", 40, TitleGold, true);
             title.style.unityTextAlign = TextAnchor.MiddleCenter;
             title.style.marginBottom = 8;
             title.style.paddingBottom = 12;
             title.style.borderBottomWidth = 1;
             title.style.borderBottomColor = new Color(1f, 0.8f, 0.34f, 0.25f);
             _confirm.Add(title);
+            _confirmTitle = title;
 
             _confirmMessage = MakeLabel("", 22, new Color(0.97f, 0.93f, 0.82f), false);
             _confirmMessage.style.unityTextAlign = TextAnchor.MiddleCenter;
@@ -261,18 +267,16 @@ namespace LastTruck
             _confirmMessage.style.minHeight = 90;
             _confirm.Add(_confirmMessage);
 
-            var buttons = new VisualElement();
-            buttons.style.flexDirection = FlexDirection.Row;
-            buttons.style.justifyContent = Justify.Center;
-            buttons.style.marginTop = 22;
-            buttons.Add(MakeButton("취소", 220, false, () => ShowConfirm(false)));
-            buttons.Add(MakeButton("나가기", 220, true, ConfirmLeave));
-            _confirm.Add(buttons);
+            _confirmButtons = new VisualElement();
+            _confirmButtons.style.flexDirection = FlexDirection.Row;
+            _confirmButtons.style.justifyContent = Justify.Center;
+            _confirmButtons.style.marginTop = 22;
+            _confirm.Add(_confirmButtons);
 
-            Label hint = MakeLabel("ESC: 설정으로 돌아가기", 17, new Color(0.78f, 0.72f, 0.62f), false);
-            hint.style.unityTextAlign = TextAnchor.MiddleCenter;
-            hint.style.marginTop = 16;
-            _confirm.Add(hint);
+            _confirmHint = MakeLabel("", 17, new Color(0.78f, 0.72f, 0.62f), false);
+            _confirmHint.style.unityTextAlign = TextAnchor.MiddleCenter;
+            _confirmHint.style.marginTop = 16;
+            _confirm.Add(_confirmHint);
 
             _confirm.style.display = DisplayStyle.None;
         }
@@ -299,15 +303,72 @@ namespace LastTruck
                 return;
             }
             if (!launcher.CanLeaveFromGame) { Close(); return; }
-            _confirmMessage.text = launcher.LeaveGameMessage;
+            SetDialog("게임 나가기", TitleGold, launcher.LeaveGameMessage, "ESC: 설정으로 돌아가기");
+            _confirmButtons.Add(MakeButton("취소", 220, false, () => ShowConfirm(false)));
+            _confirmButtons.Add(MakeButton("나가기", 220, true, ConfirmLeave));
             ShowConfirm(true);
         }
 
         private void ConfirmLeave()
         {
-            Close();
+            HideKeepCursorFree();
             Networking.GameLauncher launcher = Networking.GameLauncher.Instance;
             if (launcher != null) launcher.LeaveFromGame();
+        }
+
+        /// <summary>
+        /// 창만 닫고 커서는 풀어 둔다 (곧 메뉴로 나갈 때). Close()는 캐릭터 조작을 되살려 커서를 다시 잠그는데,
+        /// 잠긴 채 메뉴로 가면 메뉴를 누를 수 없다.
+        /// </summary>
+        private void HideKeepCursorFree()
+        {
+            _open = false;
+            _alertMode = false;
+            ShowConfirm(false);
+            if (_root != null) _root.style.display = DisplayStyle.None;
+            UnityEngine.Cursor.lockState = CursorLockMode.None;
+            UnityEngine.Cursor.visible = true;
+        }
+
+        private void SetDialog(string title, Color titleColor, string message, string hint)
+        {
+            _confirmTitle.text = title;
+            _confirmTitle.style.color = titleColor;
+            _confirmMessage.text = message ?? string.Empty;
+            _confirmHint.text = hint ?? string.Empty;
+            _confirmHint.style.display = string.IsNullOrEmpty(hint) ? DisplayStyle.None : DisplayStyle.Flex;
+            _confirmButtons.Clear();
+        }
+
+        /// <summary>
+        /// 게임 오버 / 엔딩 같은 알림을 설정 창과 같은 디자인으로 띄운다 (버튼 하나, ESC로 닫히지 않음).
+        /// 버튼을 누르면 창을 닫고(커서는 풀린 채) onClick을 부른다. 창을 만들 수 없으면 false (호출한 쪽이 예전 팝업을 쓴다).
+        /// </summary>
+        public static bool ShowAlert(string title, string message, string buttonText, System.Action onClick, bool success = false)
+        {
+            Ensure();
+            SettingsMenu menu = _instance;
+            if (!menu._built) menu.Build();
+            if (!menu._built) return false;
+
+            menu._open = true;
+            menu._alertMode = true;
+            menu._root.style.display = DisplayStyle.Flex;
+            SetPlayerUiOpen(true);
+            UnityEngine.Cursor.lockState = CursorLockMode.None;
+            UnityEngine.Cursor.visible = true;
+
+            Color color = success ? new Color(0.6f, 0.92f, 0.5f) : new Color(1f, 0.45f, 0.36f);
+            menu.SetDialog(title, color, message, null);
+            menu._confirmButtons.Add(menu.MakeButton(buttonText, 260, !success, () =>
+            {
+                menu.HideKeepCursorFree();
+                onClick?.Invoke();
+            }));
+            menu.ShowConfirm(true);
+            menu._root.BringToFront();
+            LastTruck.Audio.Sfx.Play("ui_open", 0.6f, 1f, 0.1f);
+            return true;
         }
 
         #endregion

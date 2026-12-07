@@ -57,6 +57,7 @@ namespace LastTruck
 
 public void Take_Damage(float amount)
         {
+            if (Networking.DebugCommands.TruckGod) return;   // 개발자 명령 /god truck
             amount *= DamageTakenMultiplier;   // 장갑 파츠
             curDurability -= amount;
             curDurability = Mathf.Clamp(curDurability, 0, maxDurability);

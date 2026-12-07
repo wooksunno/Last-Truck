@@ -279,6 +279,25 @@ public class GameManager : MonoBehaviour
         StartNight();
     }
 
+    /// <summary>
+    /// 개발자 명령(/day): 바로 낮으로. day > 0이면 그 일차의 낮으로. 밤이었으면 밤을 끝낸 것으로 친다(OnNightEnded). 호스트(또는 싱글)에서만.
+    /// </summary>
+    public void DebugStartDay(int day)
+    {
+        if (IsNetworkMirror || _waitingForNetworkStart) return;
+        if (CurrentPhase == GamePhase.Night) OnNightEnded?.Invoke();
+        if (day > 0) CurrentCycle = day;
+        StartDay();
+    }
+
+    /// <summary>개발자 명령(/time): 낮 남은 시간을 seconds초로 (낮일 때만). 호스트(또는 싱글)에서만.</summary>
+    public bool DebugSetDayTime(float seconds)
+    {
+        if (IsNetworkMirror || _waitingForNetworkStart || CurrentPhase != GamePhase.Day) return false;
+        DayTimeRemaining = Mathf.Max(1f, seconds);
+        return true;
+    }
+
     private void EndNight()
     {
         OnNightEnded?.Invoke();
@@ -304,7 +323,8 @@ public class GameManager : MonoBehaviour
             int index = Mathf.Clamp(PlayerCount - 1, 0, quotaMultiplierByPlayerCount.Length - 1);
             quota = Mathf.Max(1, Mathf.RoundToInt(quota * quotaMultiplierByPlayerCount[index]));
         }
-        return quota;
+        // 좀비 수 조절(MonsterBalance): 밤 쿼터 ×2
+        return LastTruck.Networking.MonsterBalance.Count(quota);
     }
 
     #endregion

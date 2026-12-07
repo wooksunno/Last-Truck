@@ -227,11 +227,16 @@ namespace LastTruck
             if (singlePlayer)
                 LastTruckHud.ShowEnding("탈출 성공!", body, "Enter 키를 눌러 계속 플레이");
             else
-                Networking.SystemUI.Alert("탈출 성공!", body, () =>
+            {
+                // 설정 창과 같은 디자인의 알림 (못 만들면 예전 팝업)
+                System.Action leave = () =>
                 {
                     Networking.GameLauncher current = Networking.GameLauncher.Instance;
                     if (current != null) current.LeaveAfterGameOver();
-                }, "방 목록으로");
+                };
+                if (!SettingsMenu.ShowAlert("탈출 성공!", body, "방 목록으로", leave, true))
+                    Networking.SystemUI.Alert("탈출 성공!", body, leave, "방 목록으로");
+            }
         }
 
         public static string EpilogueText(int cycle)

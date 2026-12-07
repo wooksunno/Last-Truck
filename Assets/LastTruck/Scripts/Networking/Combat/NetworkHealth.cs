@@ -218,6 +218,7 @@ namespace LastTruck.Networking
 
             if (NetworkGameState.IsGameOver || NetworkGameState.IsHeld) return;
             if (IsInvincible) return;            // 간호사 부활 직후 무적 등
+            if (isPlayer && DebugCommands.IsGod(Object.InputAuthority)) return;   // 개발자 명령 /god
 
             amount = Mathf.Clamp(amount, 0f, maxDamagePerHit);
             if (amount <= 0f) return;
@@ -261,6 +262,13 @@ namespace LastTruck.Networking
             Current = Mathf.Max(1f, Max * Mathf.Clamp01(fraction));
             IsDead = false;
             DespawnTimer = TickTimer.None;
+        }
+
+        /// <summary>호스트 전용(개발자 명령 /heal): 체력을 가득 채운다 (기절 중이면 안 함).</summary>
+        public void HostHealFull()
+        {
+            if (!HasStateAuthority || IsDead) return;
+            Current = Max;
         }
 
         private void ApplyHeal(float amount)

@@ -132,8 +132,9 @@ namespace LastTruck
             GameManager gm = GameManager.Instance;
             bool solo = gm == null || gm.PlayerCount <= 1;
             float m = gm != null ? gm.PlayerCountMultiplier : 1f;
-            if (k == SurvivalKind.Kill60) return solo ? 30 : Mathf.RoundToInt(30f * m);
-            return solo ? 5 : Mathf.RoundToInt(15f * m);
+            // 좀비 수 조절(Networking.MonsterBalance): 처치 목표도 스폰 수와 같이 ×2
+            if (k == SurvivalKind.Kill60) return Networking.MonsterBalance.Count(solo ? 30 : Mathf.RoundToInt(30f * m));
+            return Networking.MonsterBalance.Count(solo ? 5 : Mathf.RoundToInt(15f * m));
         }
 
         /// <summary>
@@ -330,7 +331,8 @@ namespace LastTruck
         private int WaveSize(GameManager gm)
         {
             float baseSize = gm.PlayerCount <= 1 ? 4.5f : 6f;   // 혼자면 웨이브를 조금 작게
-            return Mathf.Max(4, Mathf.RoundToInt(baseSize * CountScale(_cycle) * gm.PlayerCountMultiplier));
+            int size = Mathf.Max(4, Mathf.RoundToInt(baseSize * CountScale(_cycle) * gm.PlayerCountMultiplier));
+            return Networking.MonsterBalance.Count(size);   // 좀비 수 조절: 웨이브 크기 ×2
         }
 
         // ================================================================ 진행 (호스트)
@@ -422,6 +424,9 @@ namespace LastTruck
             float m = gm != null ? Mathf.Max(1f, gm.PlayerCountMultiplier) : 1f;
             interval /= m;
             cap = Mathf.RoundToInt(cap * m);
+            // 좀비 수 조절(Networking.MonsterBalance): 간격 ×0.5, 동시 최대 수 ×2
+            interval = Networking.MonsterBalance.Interval(interval);
+            cap = Networking.MonsterBalance.Cap(cap);
             _spawnTimer -= dt;
             if (_spawnTimer > 0f) return;
             if (!allow || AliveTotal() >= cap) { _spawnTimer = 0.4f; return; }
@@ -481,7 +486,7 @@ namespace LastTruck
                 {
                     SpawnNormal(gm);
                     _waveToSpawn--;
-                    _waveSpawnTimer = 0.45f;
+                    _waveSpawnTimer = Networking.MonsterBalance.Interval(0.45f);
                 }
             }
 
@@ -551,6 +556,15 @@ namespace LastTruck
         }
 
         // ---- 끝내기
+
+        /// <summary>개발자 명령(/day): 진행 중인 생존 조건 밤을 결과 없이 그만둔다 (남은 몬스터 정리). 호스트에서만.</summary>
+        public static void DebugAbortNight()
+        {
+            if (Instance == null || !Instance._active) return;
+            Instance._active = false;
+            Instance._next = -1f;
+            if (Instance._spawner != null) Instance._spawner.ClearAllMonsters();
+        }
 
         private void FinishNight(bool success)
         {
