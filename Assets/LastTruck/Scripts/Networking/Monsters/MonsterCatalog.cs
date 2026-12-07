@@ -240,7 +240,9 @@ namespace LastTruck.Networking
                 {
                     kind = MonsterKind.BigBoy, displayName = "빅 보이",
                     maxHealth = 400f, damage = 40f, attacksPerSecond = 1.6f, moveSpeed = 25f,
-                    hitShape = MonsterHitShape.FrontArc, attackRange = 2.6f, hitRadius = 4f, truckDamageMultiplier = 1.5f,
+                    // 트럭 피해 배율: 1.5였을 때 3일차 밤 트럭 피해가 초당 약 138(600 내구도가 4~5초)이라 혼자서는 막을 방법이 없었다.
+                    // 0.5면 초당 약 46 → 트럭이 13초쯤 버티는 동안 플레이어가 잡거나 떼어낼 수 있다.
+                    hitShape = MonsterHitShape.FrontArc, attackRange = 2.6f, hitRadius = 4f, truckDamageMultiplier = 0.5f,
                     detectionRange = 18f, scale = 1.8f, tint = new Color(0.75f, 1f, 0.7f), animationSpeed = 0.9f,
                     bodies = new[] { "Zombie_Biker_Male_01" },
                 },
@@ -257,7 +259,9 @@ namespace LastTruck.Networking
                     kind = MonsterKind.Targeter, displayName = "타겟터",
                     maxHealth = 60f, damage = 14f, attacksPerSecond = 0.8f, moveSpeed = 15f,
                     hitShape = MonsterHitShape.Single, attackRange = 12f, ranged = true, projectileSpeed = 16f,
-                    prefersTruck = true, truckDamageMultiplier = 1.2f,
+                    // 트럭만 노리는 원거리형이라 배율 1.2면 3일차 밤 두 마리가 트럭(600)을 20초 만에 부쉈다 (한 발 19.5).
+                    // 0.6이면 한 마리가 걷는 좀비 정도(초당 약 8)로 트럭을 깎는다.
+                    prefersTruck = true, truckDamageMultiplier = 0.6f,
                     tint = new Color(1f, 0.75f, 0.4f),
                     bodies = new[] { "Zombie_Firefighter_Male_01" },
                 },

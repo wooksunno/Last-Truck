@@ -37,7 +37,8 @@ namespace CraftingSystem
 
         public bool IsDone => _done;
         public string ItemId => itemId;
-        public int Amount => amount;
+        /// <summary>한 번에 나오는 양 (ResourceBalance 표로 다시 맞춘 값).</summary>
+        public int Amount => ResourceBalance.PropAmount(itemId, amount);
         /// <summary>채집이 끝나면 사라지는 프롭 전체 (나무 흔들기 연출 대상).</summary>
         public GameObject Root => target != null ? target : (transform.parent != null ? transform.parent.gameObject : gameObject);
 
@@ -193,11 +194,11 @@ namespace CraftingSystem
             if (LastTruck.Networking.NetworkGathering.TryHandleProp(this, inventory, item))
                 return;
 
-            int finalAmount = amount;
+            int finalAmount = Amount;
             if (player.TryGetComponent<LastTruck.CharacterAbilityController>(out var abilityController))
             {
                 // 1. 탐험가: 자원 획득량 증가
-                finalAmount = abilityController.GetCalculatedResourceAmount(amount);
+                finalAmount = abilityController.GetCalculatedResourceAmount(finalAmount);
                 // 2. 광부: 광물(돌 등)이면 추가 획득 (광물이 아니면 그대로)
                 finalAmount = abilityController.GetCalculatedMiningAmount(item, finalAmount);
             }
