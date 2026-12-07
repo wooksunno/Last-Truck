@@ -22,7 +22,7 @@ MonoBehaviour:
     harvestSpeed: 0
     repairBonus: 0
   uniqueAbility: {fileID: 11400000, guid: b7fe23848c7e1994891e746acd3c8555, type: 2}
-  portrait: {fileID: 0}
+  portrait: {fileID: 21300000, guid: 81aef46027b54b242b14380846371bd0, type: 3}
   description: "\uC218\uB9AC\uACF5"
   modelPrefab: {fileID: 7786067383137606811, guid: be14f38a6f434599a35eb907d49819f6, type: 3}
-  networkPrefab: {fileID: 0}
+  networkPrefab: {fileID: 8925511332066273875, guid: 3a03d1b5c77893d489404da52cceb5f4, type: 3}

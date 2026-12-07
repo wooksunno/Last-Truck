@@ -2164,6 +2164,8 @@ namespace Combat
                 }
             }
 
+            HitOtherPlayers(origin, fistStrikeRadius, 360f);   // 멀티: 다른 플레이어는 맞는 모션만
+
             if (nearest != null)
             {
                 nearest.TakeDamage(fistDamage, nearestPoint);
@@ -2462,6 +2464,7 @@ namespace Combat
         {
             Vector3 origin = transform.position + Vector3.up * 1f;
             Collider[] hits = Physics.OverlapSphere(origin, stats.range, hitMask);
+            HitOtherPlayers(origin, stats.range, stats.coneAngle);   // 멀티: 다른 플레이어는 맞는 모션만
 
             Damageable nearest = null;
             Vector3 nearestPoint = origin;
@@ -2519,6 +2522,32 @@ namespace Combat
                 SpawnMeleeHit(nearestPoint, stats.effectColor);
                 Combat.CameraShake.Shake(0.13f + Mathf.Clamp01(stats.damage / 60f) * 0.12f);
                 HitFeel.HitStop(gameObject, nearest.gameObject, MeleeHitStop(stats));   // 맞는 순간 "탁" 걸리는 느낌
+            }
+        }
+
+        /// <summary>
+        /// 멀티플레이: 근접 공격 범위 안의 다른 플레이어에게 "맞는 모션"만 보낸다 (체력은 깎지 않는다).
+        /// </summary>
+        private void HitOtherPlayers(Vector3 origin, float radius, float coneAngle)
+        {
+            var myHealth = GetComponentInParent<LastTruck.Networking.NetworkHealth>();
+            if (myHealth == null || !myHealth.IsPlayer) return;   // 싱글플레이/몬스터는 해당 없음
+
+            var done = new HashSet<LastTruck.Networking.NetworkHealth>();
+            Collider[] cols = Physics.OverlapSphere(origin, radius, ~0, QueryTriggerInteraction.Ignore);
+            foreach (Collider col in cols)
+            {
+                var other = col.GetComponentInParent<LastTruck.Networking.NetworkHealth>();
+                if (other == null || other == myHealth || !other.IsPlayer || !other.IsAlive) continue;
+                if (!done.Add(other)) continue;
+
+                Vector3 toTarget = other.transform.position - transform.position;
+                toTarget.y = 0f;
+                if (coneAngle < 359f && toTarget.sqrMagnitude > 0.0001f &&
+                    Vector3.Angle(transform.forward, toTarget.normalized) > coneAngle * 0.5f)
+                    continue;
+
+                other.RequestHitReaction(col.ClosestPoint(origin));
             }
         }
 

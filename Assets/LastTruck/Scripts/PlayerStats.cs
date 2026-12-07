@@ -245,6 +245,8 @@ namespace LastTruck
         {
             Hit_Ani(default, false, amount);
 
+            // amount 0 = 다른 플레이어에게 맞은 경우 (모션만, 피해 없음) → 체력 HUD 피격 효과는 띄우지 않는다
+            if (amount <= 0f) return;
             var networkPlayer = GetComponent<LastTruck.Networking.NetworkPlayer>();
             if (networkPlayer != null && networkPlayer.IsLocal) LastTruck.Networking.PlayerStatusHud.PlayLocalHit();
         }

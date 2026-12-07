@@ -1,0 +1,12 @@
+- Boxer: Armature 원래대로 (올림 1.291)
+- Miner: Armature 원래대로 (올림 1.284)
+- Nurse: Armature 원래대로 (올림 1.291)
+- Police: Armature 원래대로 (올림 1.291)
+- Mechanic: Armature 원래대로 (올림 1.281)
+- Scientist: Armature 원래대로 (올림 1.281)
+- NetworkPlayer_Boxer: 새 아바타 적용
+- NetworkPlayer_Miner: 새 아바타 적용
+- NetworkPlayer_Nurse: 새 아바타 적용
+- NetworkPlayer_Police: 새 아바타 적용
+- NetworkPlayer_Mechanic: 새 아바타 적용
+- NetworkPlayer_Scientist: 새 아바타 적용

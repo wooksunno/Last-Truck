@@ -1,0 +1,140 @@
+[기준: 예전 BlackSmith] 키 2.27, 발 간격 싱글 -0.003 / 네트워크 0.090
+- 캐릭터 선택 목록: 10개 (Army, BlackSmith, Chef, Explorer, Boxer, Miner, Nurse, Police, Mechanic, Scientist)
+
+[blackSmith]
+- 머티리얼 생성: Assets/LastTruck/Materials/BlackSmith_Character.mat
+- 크기 조정 (BlackSmith 키 2.27에 맞춤): Scale Factor 2.2732
+- BlackSmith: 모델을 blackSmith로 교체 (몸 조각 1개, Avatar=blackSmithAvatar)
+- NetworkPlayer_BlackSmith: 모델을 blackSmith로 교체 (몸 조각 1개, Avatar=blackSmithAvatar)
+
+[boxer]
+- 머티리얼 생성: Assets/LastTruck/Materials/Boxer_Character.mat
+- 크기 조정 (BlackSmith 키 2.27에 맞춤): Scale Factor 2.2732
+- Boxer: 모델을 boxer로 교체 (몸 조각 1개, Avatar=boxerAvatar)
+- 네트워크 프리팹이 없어 건너뜀: Assets/LastTruck/Multiplayer/Prefabs/Characters/NetworkPlayer_Boxer.prefab
+
+[chef]
+- 머티리얼 생성: Assets/LastTruck/Materials/Chef_Character.mat
+- 크기 조정 (BlackSmith 키 2.27에 맞춤): Scale Factor 2.2732
+- Chef: 모델을 chef로 교체 (몸 조각 1개, Avatar=chefAvatar)
+- NetworkPlayer_Chef: 모델을 chef로 교체 (몸 조각 1개, Avatar=chefAvatar)
+
+[explorer]
+- 머티리얼 생성: Assets/LastTruck/Materials/Explorer_Character.mat
+- 크기 조정 (BlackSmith 키 2.27에 맞춤): Scale Factor 2.2732
+- Explorer: 모델을 explorer로 교체 (몸 조각 1개, Avatar=explorerAvatar)
+- NetworkPlayer_Explorer: 모델을 explorer로 교체 (몸 조각 1개, Avatar=explorerAvatar)
+
+[miner]
+- 머티리얼 생성: Assets/LastTruck/Materials/Miner_Character.mat
+- 크기 조정 (BlackSmith 키 2.27에 맞춤): Scale Factor 2.2732
+- Miner: 모델을 miner로 교체 (몸 조각 1개, Avatar=minerAvatar)
+- 네트워크 프리팹이 없어 건너뜀: Assets/LastTruck/Multiplayer/Prefabs/Characters/NetworkPlayer_Miner.prefab
+
+[nurse]
+- 머티리얼 생성: Assets/LastTruck/Materials/Nurse_Character.mat
+- 크기 조정 (BlackSmith 키 2.27에 맞춤): Scale Factor 2.2732
+- Nurse: 모델을 nurse로 교체 (몸 조각 1개, Avatar=nurseAvatar)
+- 네트워크 프리팹이 없어 건너뜀: Assets/LastTruck/Multiplayer/Prefabs/Characters/NetworkPlayer_Nurse.prefab
+
+[police]
+- 머티리얼 생성: Assets/LastTruck/Materials/Police_Character.mat
+- 크기 조정 (BlackSmith 키 2.27에 맞춤): Scale Factor 2.2732
+- Police: 모델을 police로 교체 (몸 조각 1개, Avatar=policeAvatar)
+- 네트워크 프리팹이 없어 건너뜀: Assets/LastTruck/Multiplayer/Prefabs/Characters/NetworkPlayer_Police.prefab
+
+[repair]
+- 머티리얼 생성: Assets/LastTruck/Materials/Mechanic_Character.mat
+- 크기 조정 (BlackSmith 키 2.27에 맞춤): Scale Factor 2.2732
+- Mechanic: 모델을 repair로 교체 (몸 조각 1개, Avatar=repairAvatar)
+- 네트워크 프리팹이 없어 건너뜀: Assets/LastTruck/Multiplayer/Prefabs/Characters/NetworkPlayer_Mechanic.prefab
+
+[scientist]
+- 머티리얼 생성: Assets/LastTruck/Materials/Scientist_Character.mat
+- 크기 조정 (BlackSmith 키 2.27에 맞춤): Scale Factor 2.2732
+- Scientist: 모델을 scientist로 교체 (몸 조각 1개, Avatar=scientistAvatar)
+- 네트워크 프리팹이 없어 건너뜀: Assets/LastTruck/Multiplayer/Prefabs/Characters/NetworkPlayer_Scientist.prefab
+
+[soidier]
+- 머티리얼 생성: Assets/LastTruck/Materials/Army_Character.mat
+- 크기 조정 (BlackSmith 키 2.27에 맞춤): Scale Factor 2.2732
+- Army: 모델을 soidier로 교체 (몸 조각 1개, Avatar=soidierAvatar)
+- NetworkPlayer_Army: 모델을 soidier로 교체 (몸 조각 1개, Avatar=soidierAvatar)
+
+
+- BlackSmith: 발바닥-바닥 간격 0.012 (BlackSmith -0.003, 차이 +0.015)
+    → 내림 0.015
+- NetworkPlayer_BlackSmith: 발바닥-바닥 간격 0.092 (BlackSmith 0.090, 차이 +0.002)
+- Boxer: 발바닥-바닥 간격 0.013 (BlackSmith -0.003, 차이 +0.015)
+    → 내림 0.015
+- NetworkPlayer_Boxer: 잴 수 없음 (건너뜀)
+- Chef: 발바닥-바닥 간격 0.012 (BlackSmith -0.003, 차이 +0.015)
+    → 내림 0.015
+- NetworkPlayer_Chef: 발바닥-바닥 간격 0.092 (BlackSmith 0.090, 차이 +0.002)
+- Explorer: 발바닥-바닥 간격 0.012 (BlackSmith -0.003, 차이 +0.015)
+    → 내림 0.015
+- NetworkPlayer_Explorer: 발바닥-바닥 간격 0.092 (BlackSmith 0.090, 차이 +0.002)
+- Miner: 발바닥-바닥 간격 0.013 (BlackSmith -0.003, 차이 +0.015)
+    → 내림 0.015
+- NetworkPlayer_Miner: 잴 수 없음 (건너뜀)
+- Nurse: 발바닥-바닥 간격 0.013 (BlackSmith -0.003, 차이 +0.015)
+    → 내림 0.015
+- NetworkPlayer_Nurse: 잴 수 없음 (건너뜀)
+- Police: 발바닥-바닥 간격 0.013 (BlackSmith -0.003, 차이 +0.015)
+    → 내림 0.015
+- NetworkPlayer_Police: 잴 수 없음 (건너뜀)
+- Mechanic: 발바닥-바닥 간격 0.013 (BlackSmith -0.003, 차이 +0.015)
+    → 내림 0.015
+- NetworkPlayer_Mechanic: 잴 수 없음 (건너뜀)
+- Scientist: 발바닥-바닥 간격 0.013 (BlackSmith -0.003, 차이 +0.015)
+    → 내림 0.015
+- NetworkPlayer_Scientist: 잴 수 없음 (건너뜀)
+- Army: 발바닥-바닥 간격 0.013 (BlackSmith -0.003, 차이 +0.015)
+    → 내림 0.015
+- NetworkPlayer_Army: 발바닥-바닥 간격 0.093 (BlackSmith 0.090, 차이 +0.003)
+
+[네트워크 프리팹]
+완료했습니다.
+
+- 기본 프리팹: 이미 있어서 그대로 사용
+- Boxer: Assets/LastTruck/Multiplayer/Prefabs/Characters/NetworkPlayer_Boxer.prefab
+- Miner: Assets/LastTruck/Multiplayer/Prefabs/Characters/NetworkPlayer_Miner.prefab
+- Nurse: Assets/LastTruck/Multiplayer/Prefabs/Characters/NetworkPlayer_Nurse.prefab
+- Police: Assets/LastTruck/Multiplayer/Prefabs/Characters/NetworkPlayer_Police.prefab
+- Mechanic: Assets/LastTruck/Multiplayer/Prefabs/Characters/NetworkPlayer_Mechanic.prefab
+- Scientist: Assets/LastTruck/Multiplayer/Prefabs/Characters/NetworkPlayer_Scientist.prefab
+
+
+[발 높이]
+- BlackSmith: 발바닥-바닥 간격 -0.003 (BlackSmith -0.003, 차이 +0.000)
+- NetworkPlayer_BlackSmith: 발바닥-바닥 간격 0.092 (BlackSmith 0.090, 차이 +0.002)
+- Boxer: 발바닥-바닥 간격 -0.003 (BlackSmith -0.003, 차이 +0.000)
+- NetworkPlayer_Boxer: 발바닥-바닥 간격 0.090 (BlackSmith 0.090, 차이 +0.000)
+- Chef: 발바닥-바닥 간격 -0.003 (BlackSmith -0.003, 차이 +0.000)
+- NetworkPlayer_Chef: 발바닥-바닥 간격 0.092 (BlackSmith 0.090, 차이 +0.002)
+- Explorer: 발바닥-바닥 간격 -0.003 (BlackSmith -0.003, 차이 +0.000)
+- NetworkPlayer_Explorer: 발바닥-바닥 간격 0.092 (BlackSmith 0.090, 차이 +0.002)
+- Miner: 발바닥-바닥 간격 -0.003 (BlackSmith -0.003, 차이 +0.000)
+- NetworkPlayer_Miner: 발바닥-바닥 간격 0.090 (BlackSmith 0.090, 차이 +0.000)
+- Nurse: 발바닥-바닥 간격 -0.003 (BlackSmith -0.003, 차이 +0.000)
+- NetworkPlayer_Nurse: 발바닥-바닥 간격 0.090 (BlackSmith 0.090, 차이 +0.000)
+- Police: 발바닥-바닥 간격 -0.003 (BlackSmith -0.003, 차이 +0.000)
+- NetworkPlayer_Police: 발바닥-바닥 간격 0.090 (BlackSmith 0.090, 차이 +0.000)
+- Mechanic: 발바닥-바닥 간격 -0.003 (BlackSmith -0.003, 차이 +0.000)
+- NetworkPlayer_Mechanic: 발바닥-바닥 간격 0.090 (BlackSmith 0.090, 차이 +0.000)
+- Scientist: 발바닥-바닥 간격 -0.003 (BlackSmith -0.003, 차이 +0.000)
+- NetworkPlayer_Scientist: 발바닥-바닥 간격 0.090 (BlackSmith 0.090, 차이 +0.000)
+- Army: 발바닥-바닥 간격 -0.003 (BlackSmith -0.003, 차이 +0.000)
+- NetworkPlayer_Army: 발바닥-바닥 간격 0.093 (BlackSmith 0.090, 차이 +0.003)
+
+[캐릭터 선택 초상화]
+- Army
+- BlackSmith
+- Chef
+- Explorer
+- Boxer
+- Miner
+- Nurse
+- Police
+- Mechanic
+- Scientist

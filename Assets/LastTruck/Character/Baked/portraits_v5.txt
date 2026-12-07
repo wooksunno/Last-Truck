@@ -1,0 +1,10 @@
+- Army meshes=1 verts=12155 sub=1 tris=14427 minY=-0.003 maxY=0.020 headY=0.072 cam=(0.00, 0.07, 0.16) v0=(0.00, 0.00, 0.01) clip0=(-0.01, -0.30, 0.14, 0.16) drawn=0
+- BlackSmith meshes=1 verts=12625 sub=1 tris=14172 minY=-0.003 maxY=0.020 headY=0.072 cam=(0.00, 0.07, 0.16) v0=(0.00, 0.00, 0.00) clip0=(-0.01, -0.29, 0.14, 0.16) drawn=0
+- Chef meshes=1 verts=11870 sub=1 tris=14592 minY=-0.003 maxY=0.020 headY=0.072 cam=(0.00, 0.07, 0.16) v0=(0.00, 0.00, 0.00) clip0=(-0.01, -0.30, 0.14, 0.16) drawn=0
+- Explorer meshes=1 verts=12718 sub=1 tris=14970 minY=-0.003 maxY=0.020 headY=0.072 cam=(0.00, 0.07, 0.16) v0=(0.00, 0.00, 0.00) clip0=(-0.01, -0.30, 0.14, 0.16) drawn=0
+- Boxer meshes=1 verts=11381 sub=1 tris=14148 minY=-0.003 maxY=0.020 headY=0.072 cam=(0.00, 0.07, 0.16) v0=(0.00, 0.01, 0.01) clip0=(0.00, -0.29, 0.14, 0.16) drawn=0
+- Miner meshes=1 verts=11584 sub=1 tris=13842 minY=-0.003 maxY=0.020 headY=0.072 cam=(0.00, 0.07, 0.16) v0=(0.00, 0.00, 0.01) clip0=(-0.01, -0.30, 0.14, 0.16) drawn=0
+- Nurse meshes=1 verts=11549 sub=1 tris=14436 minY=-0.003 maxY=0.020 headY=0.072 cam=(0.00, 0.07, 0.16) v0=(0.12, 0.01, -0.01) clip0=(-0.67, -0.27, 0.15, 0.17) drawn=0
+- Police meshes=1 verts=11724 sub=1 tris=14517 minY=-0.003 maxY=0.020 headY=0.072 cam=(0.00, 0.07, 0.16) v0=(0.00, 0.00, 0.00) clip0=(-0.03, -0.33, 0.14, 0.16) drawn=0
+- Mechanic meshes=1 verts=11887 sub=1 tris=14403 minY=-0.003 maxY=0.020 headY=0.072 cam=(0.00, 0.07, 0.16) v0=(0.00, 0.00, 0.00) clip0=(-0.02, -0.34, 0.14, 0.16) drawn=0
+- Scientist meshes=1 verts=13666 sub=1 tris=17271 minY=-0.003 maxY=0.020 headY=0.072 cam=(0.00, 0.07, 0.16) v0=(0.00, 0.00, 0.01) clip0=(-0.01, -0.30, 0.14, 0.16) drawn=0

@@ -1,0 +1,4 @@
+- NetworkPlayer_BlackSmith: 내림 0.054
+- NetworkPlayer_Chef: 내림 0.063
+- NetworkPlayer_Explorer: 내림 0.056
+- NetworkPlayer_Army: 내림 0.029

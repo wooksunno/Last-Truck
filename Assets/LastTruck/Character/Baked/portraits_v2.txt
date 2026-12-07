@@ -1,0 +1,10 @@
+- Army
+- BlackSmith
+- Chef
+- Explorer
+- Boxer
+- Miner
+- Nurse
+- Police
+- Mechanic
+- Scientist

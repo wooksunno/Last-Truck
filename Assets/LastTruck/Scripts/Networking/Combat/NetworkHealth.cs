@@ -159,6 +159,31 @@ namespace LastTruck.Networking
             else RPC_RequestDamage(amount, hitPoint, fromPlayer);
         }
 
+        /// <summary>
+        /// 플레이어끼리 때렸을 때: 체력은 그대로 두고 맞는 모션(피격 연출)만 모두에게 보여준다.
+        /// </summary>
+        public void RequestHitReaction(Vector3 hitPoint)
+        {
+            if (Object == null || !Object.IsValid || IsDead) return;
+            if (HasStateAuthority) PlayHitReactionOnHost(hitPoint);
+            else RPC_RequestHitReaction(hitPoint);
+        }
+
+        [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
+        private void RPC_RequestHitReaction(Vector3 hitPoint, RpcInfo info = default)
+        {
+            if (!RpcGuard.Allow(Runner, info.Source, nameof(RPC_RequestHitReaction), 20)) return;
+            if (!RpcGuard.Near(Runner, info.Source, transform.position, 10f)) return;
+            PlayHitReactionOnHost(hitPoint);
+        }
+
+        private void PlayHitReactionOnHost(Vector3 hitPoint)
+        {
+            if (!HasStateAuthority || IsDead) return;
+            if (NetworkGameState.IsGameOver || NetworkGameState.IsHeld) return;
+            RPC_PlayHit(0f, hitPoint); // amount 0 = 모션만 (피해 없음)
+        }
+
         public void RequestHeal(float amount)
         {
             if (Object == null || !Object.IsValid || amount <= 0f) return;

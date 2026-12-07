@@ -1,0 +1,10 @@
+- Army: 새 아바타 적용
+- BlackSmith: 새 아바타 적용
+- Chef: 새 아바타 적용
+- Explorer: 새 아바타 적용
+- Boxer: 새 아바타 적용
+- Miner: 새 아바타 적용
+- Nurse: 새 아바타 적용
+- Police: 새 아바타 적용
+- Mechanic: 새 아바타 적용
+- Scientist: 새 아바타 적용
