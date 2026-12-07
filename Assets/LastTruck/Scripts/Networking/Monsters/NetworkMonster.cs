@@ -369,6 +369,9 @@ namespace LastTruck.Networking
         {
             ApplyType();
 
+            // 빨갛게 빛나는 눈 (모든 컴퓨터에서 각자 그린다)
+            if (GetComponent<MonsterEyeGlow>() == null) gameObject.AddComponent<MonsterEyeGlow>();
+
             // 기존 싱글플레이 AI는 멀티플레이에서 쓰지 않는다 (모든 컴퓨터에서 끔).
             MonsterAI legacy = GetComponent<MonsterAI>();
             if (legacy != null) legacy.enabled = false;

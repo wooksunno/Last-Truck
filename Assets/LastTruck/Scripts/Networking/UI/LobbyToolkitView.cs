@@ -122,6 +122,9 @@ namespace LastTruck.Networking
         private void Update()
         {
             AnimateBackground();
+            // 게임에서 나와 메뉴로 왔을 때 커서가 잠긴 채면 메뉴를 누를 수 없다 → 메뉴에서는 항상 커서를 풀어 둔다
+            if (UnityEngine.Cursor.lockState != CursorLockMode.None) UnityEngine.Cursor.lockState = CursorLockMode.None;
+            if (!UnityEngine.Cursor.visible) UnityEngine.Cursor.visible = true;
             if (_launcher == null) return;
 
             UpdateKeyCapture();

@@ -21,6 +21,7 @@ namespace LastTruck.Networking
     ///  - 메시지는 10초 동안 보였다가 흐려지고, 입력창을 열면 최근 메시지가 다시 모두 보인다.
     ///  - 입력하는 동안은 캐릭터 조작(이동/공격/상호작용 키)을 막는다 (ChatHud.IsTyping).
     ///  - 보내기: NetworkGameState.SendChat → 호스트가 확인 → 모두에게. 시스템 메시지는 호스트가 뿌리거나 각자 띄운다(AddLocal).
+    ///  - 개발자 명령 자동완성(방장만): "/"를 치면 입력창 위에 맞는 명령/값 목록이 뜬다. Tab = 고른 것으로 채우기, ↑↓ = 고르기 (마인크래프트처럼).
     /// InGameHud.Ensure가 게임 씬에 만든다. 그 전에 온 메시지는 모아 두었다가 보여 준다.
     /// </summary>
     public class ChatHud : MonoBehaviour
@@ -148,7 +149,7 @@ namespace LastTruck.Networking
             area.offsetMax = new Vector2(-10f, -4f);
 
             TextMeshProUGUI placeholder = NewText(area, "Placeholder", 20f);
-            placeholder.text = "메시지 입력 (Enter: 보내기, Esc: 닫기, /help: 테스트 명령)";
+            placeholder.text = "메시지 입력 (Enter: 보내기, Esc: 닫기, /: 개발자 명령)";
             placeholder.color = new Color(1f, 1f, 1f, 0.35f);
             Stretch(placeholder.rectTransform);
             TextMeshProUGUI inputText = NewText(area, "Text", 20f);
@@ -163,7 +164,10 @@ namespace LastTruck.Networking
             _input.richText = false;
             if (inputText.font != null) _input.fontAsset = inputText.font;
             _input.onSubmit.AddListener(OnSubmit);
+            _input.onValidateInput = (text, index, c) => c == '\t' ? '\0' : c;   // Tab은 자동완성에 쓴다
             _inputRoot.SetActive(false);
+
+            BuildSuggestions(root);
 
             // 메시지 줄 (아래에서 위로)
             _lineRoot = new GameObject("Lines", typeof(RectTransform)).GetComponent<RectTransform>();
@@ -236,6 +240,10 @@ namespace LastTruck.Networking
                 {
                     Close(); // 다른 곳을 클릭해서 입력창에서 벗어났다
                 }
+                else
+                {
+                    UpdateSuggestions();
+                }
             }
 
             RefreshLines();
@@ -257,6 +265,8 @@ namespace LastTruck.Networking
             if (EventSystem.current == null) new GameObject("EventSystem", typeof(EventSystem), typeof(StandaloneInputModule));
             EventSystem.current.SetSelectedGameObject(_inputRoot);
             _input.ActivateInputField();
+            if (_suggestRoot != null) _suggestRoot.SetAsLastSibling();   // 자동완성 목록이 채팅 줄 위에 그려지게
+            HideSuggestions();
             SetPlayerSuspended(true);
             _dirty = true;
         }
@@ -269,6 +279,7 @@ namespace LastTruck.Networking
             if (EventSystem.current != null && EventSystem.current.currentSelectedGameObject == _inputRoot) EventSystem.current.SetSelectedGameObject(null);
             _inputRoot.SetActive(false);
             SetPlayerSuspended(false);
+            HideSuggestions();
             _dirty = true;
         }
 
@@ -284,6 +295,173 @@ namespace LastTruck.Networking
         {
             NetworkPlayer local = NetworkPlayer.Local;
             if (local != null) local.SetChatSuspended(suspended);
+        }
+
+        #endregion
+
+        #region 개발자 명령 자동완성
+
+        private const int SuggestRows = 10;
+        private const float SuggestRowHeight = 30f;
+        private const float SuggestWidth = 520f;
+
+        private RectTransform _suggestRoot;
+        private readonly Image[] _suggestBacks = new Image[SuggestRows];
+        private readonly TextMeshProUGUI[] _suggestTexts = new TextMeshProUGUI[SuggestRows];
+        private List<DebugCommands.Suggestion> _suggestions = new List<DebugCommands.Suggestion>();
+        private string _suggestFor;
+        private string _usage;
+        private int _selected;
+        private int _caretFixFrames;
+
+        private void BuildSuggestions(RectTransform root)
+        {
+            _suggestRoot = new GameObject("Suggestions", typeof(RectTransform)).GetComponent<RectTransform>();
+            _suggestRoot.SetParent(root, false);
+            _suggestRoot.anchorMin = _suggestRoot.anchorMax = _suggestRoot.pivot = Vector2.zero;
+            _suggestRoot.anchoredPosition = new Vector2(0f, 42f);
+            _suggestRoot.sizeDelta = new Vector2(SuggestWidth, SuggestRows * SuggestRowHeight);
+            for (int i = 0; i < SuggestRows; i++)
+            {
+                var back = new GameObject($"Suggest{i}", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+                back.rectTransform.SetParent(_suggestRoot, false);
+                back.rectTransform.anchorMin = back.rectTransform.anchorMax = back.rectTransform.pivot = Vector2.zero;
+                back.rectTransform.sizeDelta = new Vector2(SuggestWidth, SuggestRowHeight);
+                back.color = new Color(0f, 0f, 0f, 0.82f);
+                back.raycastTarget = false;
+                TextMeshProUGUI text = NewText(back.rectTransform, "Text", 20f);
+                text.richText = true;
+                text.textWrappingMode = TextWrappingModes.NoWrap;
+                text.overflowMode = TextOverflowModes.Ellipsis;
+                text.alignment = TextAlignmentOptions.Left;
+                Stretch(text.rectTransform);
+                text.rectTransform.offsetMin = new Vector2(10f, 0f);
+                text.rectTransform.offsetMax = new Vector2(-10f, 0f);
+                _suggestBacks[i] = back;
+                _suggestTexts[i] = text;
+                back.gameObject.SetActive(false);
+            }
+        }
+
+        /// <summary>자동완성을 보여 줄 사람인가 (방장 또는 혼자 오프라인). 다른 사람은 명령을 못 쓰므로 목록도 안 띄운다.</summary>
+        private static bool CanUseCommands()
+        {
+            GameLauncher launcher = GameLauncher.Instance;
+            return !GameLauncher.IsOnlineSession || (launcher != null && launcher.IsHost);
+        }
+
+        private void UpdateSuggestions()
+        {
+            string text = _input.text ?? string.Empty;
+            if (text != _suggestFor)
+            {
+                _suggestFor = text;
+                _selected = 0;
+                _suggestions = CanUseCommands() ? DebugCommands.Suggest(text, out _usage) : new List<DebugCommands.Suggestion>();
+                if (!CanUseCommands()) _usage = null;
+                // 이미 다 친 한 개짜리 후보는 숨긴다 (예: "/god"까지 쳤으면 god 한 줄은 필요 없음 → 사용법만)
+                if (_suggestions.Count == 1 && CurrentToken(text).Equals(_suggestions[0].Text, System.StringComparison.OrdinalIgnoreCase))
+                    _suggestions.Clear();
+                RenderSuggestions();
+            }
+
+            if (_suggestions.Count > 0)
+            {
+                if (Input.GetKeyDown(KeyCode.Tab))
+                {
+                    Complete(_suggestions[_selected].Text);
+                }
+                else if (Input.GetKeyDown(KeyCode.UpArrow))
+                {
+                    _selected = (_selected - 1 + _suggestions.Count) % _suggestions.Count;
+                    RenderSuggestions();
+                    _caretFixFrames = 2;
+                }
+                else if (Input.GetKeyDown(KeyCode.DownArrow))
+                {
+                    _selected = (_selected + 1) % _suggestions.Count;
+                    RenderSuggestions();
+                    _caretFixFrames = 2;
+                }
+            }
+        }
+
+        private void LateUpdate()
+        {
+            // ↑↓를 누르면 입력창이 커서를 맨 앞으로 옮긴다 → 맨 뒤로 되돌린다
+            if (_caretFixFrames > 0 && _open)
+            {
+                _caretFixFrames--;
+                int end = _input.text.Length;
+                _input.caretPosition = end;
+                _input.stringPosition = end;
+                _input.selectionAnchorPosition = end;
+                _input.selectionFocusPosition = end;
+            }
+        }
+
+        /// <summary>지금 쓰고 있는 단어 ("/go" → "go", "/tp 도" → "도", 끝이 띄어쓰기면 빈 글자).</summary>
+        private static string CurrentToken(string text)
+        {
+            if (string.IsNullOrEmpty(text) || text.EndsWith(" ")) return string.Empty;
+            int space = text.LastIndexOf(' ');
+            return space >= 0 ? text.Substring(space + 1) : text.TrimStart('/');
+        }
+
+        private void Complete(string word)
+        {
+            string text = _input.text ?? string.Empty;
+            int start = text.EndsWith(" ") ? text.Length : Mathf.Max(1, text.LastIndexOf(' ') + 1);
+            bool isCommand = text.IndexOf(' ') < 0;
+            string result = text.Substring(0, Mathf.Min(start, text.Length)) + word;
+            if (!isCommand || DebugCommands.TakesArguments(word.ToLowerInvariant())) result += " ";
+            _input.text = result;
+            _caretFixFrames = 2;
+            _suggestFor = null;   // 다음 프레임에 새 글자로 다시 찾는다
+        }
+
+        private void RenderSuggestions()
+        {
+            int count = _suggestions.Count;
+            bool usageOnly = count == 0 && !string.IsNullOrEmpty(_usage);
+            int shown = usageOnly ? 1 : Mathf.Min(SuggestRows, count);
+            // 고른 줄이 보이게 목록을 밀어 준다
+            int first = count > SuggestRows ? Mathf.Clamp(_selected - SuggestRows / 2, 0, count - SuggestRows) : 0;
+
+            for (int i = 0; i < SuggestRows; i++)
+            {
+                Image back = _suggestBacks[i];
+                if (i >= shown)
+                {
+                    if (back.gameObject.activeSelf) back.gameObject.SetActive(false);
+                    continue;
+                }
+                if (!back.gameObject.activeSelf) back.gameObject.SetActive(true);
+                // 위에서부터 차례로 (맨 아래 줄이 입력창 바로 위)
+                back.rectTransform.anchoredPosition = new Vector2(0f, (shown - 1 - i) * SuggestRowHeight);
+
+                if (usageOnly)
+                {
+                    _suggestTexts[i].text = $"<color=#B8B0A0>{_usage}</color>";
+                    continue;
+                }
+
+                DebugCommands.Suggestion s = _suggestions[first + i];
+                bool selected = first + i == _selected;
+                string color = selected ? "#FFE14A" : "#FFFFFF";
+                string hint = string.IsNullOrEmpty(s.Hint) ? string.Empty : $"   <color=#9A9488><size=17>{s.Hint}</size></color>";
+                bool isCommand = (_suggestFor ?? string.Empty).IndexOf(' ') < 0;
+                _suggestTexts[i].text = $"<color={color}>{(isCommand ? "/" : "")}{s.Text}</color>{hint}";
+            }
+        }
+
+        private void HideSuggestions()
+        {
+            _suggestions.Clear();
+            _suggestFor = null;
+            _usage = null;
+            if (_suggestBacks[0] == null) return;
+            foreach (Image back in _suggestBacks) if (back.gameObject.activeSelf) back.gameObject.SetActive(false);
         }
 
         #endregion

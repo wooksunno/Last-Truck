@@ -301,8 +301,11 @@ public class MonsterSpawner : MonoBehaviour
         // 초반 밤 완화: 첫 몬스터가 늦게 나오고, 무리가 작고, 무리 사이가 길고, 동시에 많이 못 나온다
         float pace = GameManager.Instance != null ? GameManager.Instance.EarlyNightPaceMultiplier : 1f;
         bool early = pace > 1.001f;
-        int wave = early && waveSize > 0 ? Mathf.Max(2, Mathf.RoundToInt(waveSize / pace)) : waveSize;
-        int aliveCap = early && maxAliveMonsters > 0 ? Mathf.Max(4, Mathf.RoundToInt(maxAliveMonsters / (pace * 2f))) : maxAliveMonsters;
+        // 좀비 수 조절(MonsterBalance): 무리 크기 / 동시 상한 ×2, 간격 ×0.5
+        int waveBase = waveSize > 0 ? LastTruck.Networking.MonsterBalance.Count(waveSize) : waveSize;
+        int capBase = LastTruck.Networking.MonsterBalance.Cap(maxAliveMonsters);
+        int wave = early && waveBase > 0 ? Mathf.Max(2, Mathf.RoundToInt(waveBase / pace)) : waveBase;
+        int aliveCap = early && capBase > 0 ? Mathf.Max(4, Mathf.RoundToInt(capBase / (pace * 2f))) : capBase;
 
         float firstDelay = firstSpawnDelay * pace * (early ? 2f : 1f);
         if (firstDelay > 0f)
@@ -346,12 +349,12 @@ public class MonsterSpawner : MonoBehaviour
             if (i < count - 1)
             {
                 spawnedInWave++;
-                float wait = Random.Range(minSpawnInterval, maxSpawnInterval) * pace;
+                float wait = LastTruck.Networking.MonsterBalance.Interval(Random.Range(minSpawnInterval, maxSpawnInterval)) * pace;
                 if (wave > 0 && spawnedInWave >= wave)
                 {
                     // 한 무리를 다 내보냈다 → 쉬었다가 다음 무리
                     spawnedInWave = 0;
-                    wait = Mathf.Max(wait, waveRestSeconds * pace);
+                    wait = Mathf.Max(wait, LastTruck.Networking.MonsterBalance.Interval(waveRestSeconds) * pace);
                 }
                 yield return new WaitForSeconds(wait);
             }
