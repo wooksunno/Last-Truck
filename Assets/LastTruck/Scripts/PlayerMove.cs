@@ -80,6 +80,11 @@ namespace LastTruck
         private bool _movementLocked;
         private float _speedMultiplier = 1f;
 
+        // 마지막 이동 속도(가로). 공중에서 공격 등으로 이동이 잠겨도 이 속도로 계속 날아간다 (예전에는 뚝 멈춰서 그 자리로 떨어졌다)
+        private Vector3 _moveMomentum;
+        private bool _inputLocked;
+        private const float LockedGroundDecel = 55f;   // 땅에서 이동이 잠기면 이 감속으로 멈춘다 (멀티플레이 moveDeceleration과 같은 값)
+
         private bool _isCursorUnlocked = false;
         private bool _mapCursor;   // 지도(M)가 커서를 원한다 (값이 바뀐 순간을 알아채는 용도)
 
@@ -384,6 +389,7 @@ namespace LastTruck
 
             // UI가 켜져 있거나 이동이 잠긴 경우에만 이동 입력 차단
             bool shouldLockMovement = IsMovementBlocked;
+            _inputLocked = shouldLockMovement;
 
             if (shouldLockMovement)
             {
@@ -524,6 +530,7 @@ namespace LastTruck
             _swimming = Time.time >= _swimPauseUntil && (_swimming ? _waterDepth > swimExitDepth : _waterDepth > swimEnterDepth);
             if (_swimming)
             {
+                _moveMomentum = Vector3.zero;
                 SwimFixedUpdate(waterSurfaceY);
                 return;
             }
@@ -531,6 +538,19 @@ namespace LastTruck
 
             bool wasGrounded = _grounded;
             CheckGround();
+
+            // 이동이 잠긴 동안(공격 후딜, 맨손 공격, 피격 경직, 창): 공중이면 날아가던 속도를 그대로, 땅이면 짧게 미끄러지며 멈춘다
+            // (_inputLocked: 잠금이 풀린 직후, 아직 방향키를 다시 읽지 않은 물리 프레임에서 속도가 0이 되어 덜컥거리지 않게)
+            if (IsMovementBlocked || _inputLocked)
+            {
+                if (_grounded && !_jumping)
+                    _moveMomentum = Vector3.MoveTowards(_moveMomentum, Vector3.zero, LockedGroundDecel * Time.fixedDeltaTime);
+                targetVelocity = _moveMomentum;
+            }
+            else
+            {
+                _moveMomentum = targetVelocity;
+            }
 
             // 착지 카메라 연출: 공중에서 가장 빨랐던 낙하 속도를 기억했다가 땅에 닿는 순간 알린다
 #if UNITY_6000_0_OR_NEWER

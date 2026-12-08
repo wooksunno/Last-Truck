@@ -68,6 +68,11 @@ namespace LastTruck
         [SerializeField] private float noisePosition = 0.015f;
         [SerializeField] private float noiseAngle = 0.15f;
 
+        [Header("옆으로 달릴 때 기울기")]
+        [Tooltip("옆으로 달리거나 방향을 꺾을 때 화면이 그쪽으로 기우는 최대 각도 (도)")]
+        [SerializeField] private float sprintLean = 1.3f;
+        private float _lean, _leanVel;
+
         private static CameraEffects _instance;
 
         // 시네머신
@@ -143,6 +148,10 @@ namespace LastTruck
         /// <summary>쌍안경으로 보는 중인가 (시야각을 크게 좁히고 카메라를 캐릭터 쪽으로 당긴다).</summary>
         public static void SetZooming(bool zooming) => _zooming = zooming;
         public static bool IsZooming => _zooming;
+        public static bool IsAiming => _aiming;
+
+        /// <summary>지금 달리기 연출의 세기 (0~1, 부드럽게 변한다).</summary>
+        public static float SprintLevel => _instance != null && Enabled ? _instance._footLevel : 0f;
 
         /// <summary>내 캐릭터가 점프/낙하 후 땅에 닿았다 (impactSpeed = 닿기 직전 아래로 떨어지던 속도, m/s).</summary>
         public static void NotifyLanded(float impactSpeed)
@@ -392,6 +401,12 @@ namespace LastTruck
             // 착지 딥: 화면이 아래로 눌렸다 올라온다
             if (_dip > 0.0005f)
                 cam.position -= cam.up * _dip;
+
+            // 옆으로 달리면 그쪽으로 살짝 기운다
+            float side = _smoother != null ? Mathf.Clamp(Vector3.Dot(_smoother.PlanarVelocity, cam.right) / 6f, -1f, 1f) : 0f;
+            _lean = Mathf.SmoothDamp(_lean, -side * sprintLean * _footLevel * (1f - _aimLevel) * (1f - _zoomLevel), ref _leanVel, 0.35f, Mathf.Infinity, Mathf.Max(Time.unscaledDeltaTime, 0.0001f));
+            if (Mathf.Abs(_lean) > 0.005f)
+                cam.rotation *= Quaternion.Euler(0f, 0f, _lean);
 
             float shake = _footLevel * sprintShake + _truckLevel * truckShake;
             if (shake > 0.01f)

@@ -335,6 +335,8 @@ namespace LastTruck.Networking
                 return;
             }
 
+            if (_characterController != null && !_characterController.enableOverlapRecovery) _characterController.enableOverlapRecovery = true;   // 부활했다
+
             Vector3 direction = input.MoveDirection;
             bool walking = input.Buttons.IsSet(NetworkInputButton.Walk);
             direction.y = 0f;
@@ -359,7 +361,9 @@ namespace LastTruck.Networking
             bool reversing = moveVel.sqrMagnitude > 1f && targetVel.sqrMagnitude > 0.01f && Vector3.Dot(moveVel, targetVel) < 0f;
             float rate = (reversing ? moveTurnDeceleration : speedingUp ? moveAcceleration : moveDeceleration) * Runner.DeltaTime;
             if (IsSwimming) rate *= swimAccelScale;   // 물의 저항: 천천히 붙고 멈출 때 살짝 미끄러진다
-            moveVel = Vector3.MoveTowards(moveVel, targetVel, rate);
+            // 공중에서 공격 등으로 이동이 잠기면 날아가던 속도를 그대로 둔다 (예전에는 뚝 멈춰서 그 자리로 떨어졌다)
+            bool keepAirMomentum = input.Buttons.IsSet(NetworkInputButton.MoveLocked) && !IsSwimming && IsAirborne;
+            if (!keepAirMomentum) moveVel = Vector3.MoveTowards(moveVel, targetVel, rate);
             MoveVel = moveVel;
             Vector3 velocity = _controller.Velocity;
             velocity.x = moveVel.x;
@@ -387,7 +391,7 @@ namespace LastTruck.Networking
             // 땅에 붙어 있는 동안은 위로 가는 속도를 0으로 눌러 두고(점프 임펄스는 이 다음에 더해진다),
             // 공중에서도 점프 속도보다 빠르게 올라가지 못하게 한다.
             // (isGrounded는 경사면에서 가끔 false가 되므로, 발 바로 밑에 바닥이 있는지도 같이 본다. 방금 점프했을 때는 건드리지 않는다.)
-            bool justJumped = _lastJumpTick != 0 && Runner.Tick - _lastJumpTick < 12;
+            bool justJumped = JustJumped;
             if (IsSwimming && !justJumped)
             {
                 // 수영: 중력 대신 물 표면 근처에 떠 있도록 위아래 속도를 맞춘다 (높은 데서 뛰어들면 잠깐 잠겼다가 떠오른다)
@@ -395,8 +399,7 @@ namespace LastTruck.Networking
             }
             else
             {
-                bool onGround = _controller.Grounded ||
-                                WaterSurfaces.RaycastSolid(transform.position + Vector3.up * 0.2f, Vector3.down, 0.45f, out _);
+                bool onGround = _controller.Grounded || GroundBelowFeet;
                 velocity.y = Mathf.Min(velocity.y, (onGround && !justJumped) ? 0f : jumpImpulse);
             }
             _controller.Velocity = velocity;
@@ -502,8 +505,30 @@ namespace LastTruck.Networking
             if (_characterController.detectCollisions != detect) _characterController.detectCollisions = detect;
         }
 
+        private bool JustJumped => _lastJumpTick != 0 && Runner.Tick - _lastJumpTick < 12;
+
+        private bool GroundBelowFeet => WaterSurfaces.RaycastSolid(transform.position + Vector3.up * 0.2f, Vector3.down, 0.45f, out _);
+
+        /// <summary>공중에 떠 있는가 (방금 점프했거나 발밑에 땅이 없다).</summary>
+        private bool IsAirborne => JustJumped || (!_controller.Grounded && !GroundBelowFeet);
+
         private void StandStill(float waterSurfaceY)
         {
+            // 기절해 쓰러진 몸: CharacterController는 Move를 부를 때마다 겹친 좀비에게서 밀려난다.
+            // 땅에 누워 있으면 아예 움직이지 않고, 공중이면 밀려나지 않게 하고 떨어지기만 한다.
+            bool dead = _health != null && _health.IsDead;
+            if (_characterController != null && _characterController.enableOverlapRecovery == dead)
+                _characterController.enableOverlapRecovery = !dead;
+            if (dead && !IsSwimming && _controller.Grounded && GroundBelowFeet)
+            {
+                _controller.Velocity = Vector3.zero;
+                MoveVel = Vector3.zero;
+                FlingVelocity = Vector3.zero;
+                FlingUp = 0f;
+                IsWalking = false;
+                return;
+            }
+
             Vector3 idle = _controller.Velocity;
             idle.x = 0f;
             idle.z = 0f;
