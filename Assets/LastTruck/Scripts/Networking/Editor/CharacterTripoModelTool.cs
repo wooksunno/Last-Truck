@@ -2,6 +2,8 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.Animations;
+using UnityEngine.Playables;
 
 namespace LastTruck.Networking.EditorTools
 {
@@ -19,7 +21,7 @@ namespace LastTruck.Networking.EditorTools
     public static class CharacterTripoModelTool
     {
         private const string TemplateMaterialPath = "Assets/KayKit/Characters/KayKit - Adventurers (for Unity)/Materials/engineer.mat"; // 캐릭터 공용 셰이더(LastTruck/StylizedCharacter) 설정
-        private const string AutoRunKey = "LastTruck.CharacterTripoModelTool.AutoRan.v23";
+        private const string AutoRunKey = "LastTruck.CharacterTripoModelTool.AutoRan.v29";
 
         private struct Entry
         {
@@ -58,7 +60,7 @@ namespace LastTruck.Networking.EditorTools
             Make("nurse", "nurse_character_3d_model_basecolor", "Nurse"),
             Make("police", "police_officer_3d_model_basecolor", "Police"),
             Make("repair", "repair_worker_3d_model_basecolor", "Mechanic"),
-            Make("scientist", "scientist_boy_3d_model_basecolor", "Scientist"),
+            Make("scientist_2", "scientist_boy_3d_model_basecolor", "Scientist"),   // 2번째 과학자 모델 (예전: scientist)
             Make("soidier", "soldier_character_3d_model_basecolor", "Army"),
         };
 
@@ -76,6 +78,12 @@ namespace LastTruck.Networking.EditorTools
         {
             EditorApplication.playModeStateChanged -= OnPlayModeChangedForFeet;
             EditorApplication.playModeStateChanged += OnPlayModeChangedForFeet;
+            EditorApplication.playModeStateChanged -= OnPlayModeChangedForPortraits;
+            EditorApplication.playModeStateChanged += OnPlayModeChangedForPortraits;
+            if (!System.IO.File.Exists(PosedPortraitMarker)) EditorPrefs.SetBool(PosedPortraitPrefKey, true);
+            EditorApplication.playModeStateChanged -= OnPlayModeChangedForHeadshots;
+            EditorApplication.playModeStateChanged += OnPlayModeChangedForHeadshots;
+            if (!System.IO.File.Exists(HeadshotMarker)) EditorPrefs.SetBool(HeadshotPrefKey, true);
             if (SessionState.GetBool(AutoRunKey, false)) return;
             SessionState.SetBool(AutoRunKey, true);
             EditorApplication.delayCall += () =>
@@ -90,6 +98,11 @@ namespace LastTruck.Networking.EditorTools
                     return;
                 }
                 RestoreAllPrefabs();
+                if (!System.IO.File.Exists(Scientist2Marker))
+                {
+                    string scLog = ApplyScientist2();
+                    Debug.Log("[CharacterTripoModelTool] 과학자 모델 교체 (scientist_2)\n" + scLog);
+                }
                 if (!System.IO.File.Exists(SingleAvatarFixMarker))
                 {
                     string sLog = FixFloatingSingleAvatars();
@@ -935,8 +948,8 @@ namespace LastTruck.Networking.EditorTools
         [MenuItem("LastTruck/Character/캐릭터 선택 초상화 다시 찍기", priority = 206)]
         private static void RecapturePortraitsMenu()
         {
-            string log = RecaptureAllPortraits();
-            EditorUtility.DisplayDialog("초상화", log, "확인");
+            EditorPrefs.SetBool(PosedPortraitPrefKey, true);
+            EditorUtility.DisplayDialog("초상화", "플레이를 누르면 캐릭터별 애니메이션 마지막 자세로 초상화를 찍고,\n플레이를 끄면 캐릭터 선택 화면에 적용합니다.", "확인");
         }
 
         public static string RecaptureAllPortraits()
@@ -983,6 +996,181 @@ namespace LastTruck.Networking.EditorTools
         }
 
         // 렌더 파이프라인(URP) 영향 없이 직접 그리는 초상화 (메쉬 + 텍스처 + 간단한 조명)
+        /// <summary>지금 자세 그대로 캐릭터를 그려서 PNG로 돌려준다 (렌더 파이프라인과 무관한 직접 그리기).</summary>
+        /// <summary>초상화 여백: 작을수록 캐릭터가 크게 찍힌다 (1.0 = 위아래 딱 맞음).</summary>
+        private const float PortraitFrameScale = 1.18f;
+
+        private static byte[] RenderPortraitPng(GameObject go, bool headshot = false)
+        {
+            Animator animator = go.GetComponentInChildren<Animator>(true);
+
+            Transform root = animator != null ? animator.transform : go.transform;
+            Transform head = animator != null ? (FindHumanBone(root, animator.avatar, "Head") ?? FindDeep(root, "mixamorig:Head")) : null;
+
+            var skins = go.GetComponentsInChildren<SkinnedMeshRenderer>(true).Where(x => x.sharedMesh != null && x.gameObject.activeInHierarchy).ToList();
+            var meshes = new List<(SkinnedMeshRenderer skin, Mesh mesh, Matrix4x4 l2w)>();
+            float minY = float.MaxValue, maxY = float.MinValue;
+            float minX = float.MaxValue, maxX = float.MinValue, minZ = float.MaxValue, maxZ = float.MinValue;
+            foreach (SkinnedMeshRenderer skin in skins)
+            {
+                var m = new Mesh();
+                skin.BakeMesh(m, false);
+                Matrix4x4 l2w = Matrix4x4.TRS(skin.transform.position, skin.transform.rotation, Vector3.one);
+                foreach (Vector3 v in m.vertices)
+                {
+                    Vector3 w = l2w.MultiplyPoint3x4(v);
+                    minY = Mathf.Min(minY, w.y); maxY = Mathf.Max(maxY, w.y);
+                    minX = Mathf.Min(minX, w.x); maxX = Mathf.Max(maxX, w.x);
+                    minZ = Mathf.Min(minZ, w.z); maxZ = Mathf.Max(maxZ, w.z);
+                }
+                meshes.Add((skin, m, l2w));
+            }
+            if (meshes.Count == 0) return null;
+            float height = Mathf.Max(0.1f, maxY - minY);
+            float headY = head != null ? head.position.y : minY + height * 0.75f;
+            if (headY < minY || headY > maxY) headY = minY + height * 0.75f;
+            // 몸 전체의 가운데에 맞춰 화면 정중앙에 오게 한다
+            Vector3 focus = new Vector3((minX + maxX) * 0.5f, (minY + maxY) * 0.5f, (minZ + maxZ) * 0.5f);
+            // 캐릭터가 화면 높이의 약 85%를 차지하게 (팔을 벌린 자세는 가로 폭 기준)
+            float width = Mathf.Max(maxX - minX, maxZ - minZ);
+            float frame = Mathf.Max(height, width) * PortraitFrameScale;
+            float camLift = 0.04f;
+
+            // 증명사진: 머리 꼭대기부터 상체 절반(어깨와 엉덩이의 가운데)까지만, 얼굴 정면
+            if (headshot && head != null && animator != null)
+            {
+                Transform hips = FindHumanBone(root, animator.avatar, "Hips");
+                Transform lArm = FindHumanBone(root, animator.avatar, "LeftUpperArm");
+                Transform rArm = FindHumanBone(root, animator.avatar, "RightUpperArm");
+                float shoulderY = lArm != null && rArm != null ? (lArm.position.y + rArm.position.y) * 0.5f : headY - height * 0.12f;
+                float hipsY = hips != null ? hips.position.y : minY + height * 0.45f;
+                float bottom = Mathf.Lerp(shoulderY, hipsY, 0.8f);   // 상체 절반쯤까지 (아기자기한 비율이라 어깨~엉덩이가 짧다)
+                float top = maxY;
+                float span = Mathf.Max(0.05f, top - bottom);
+                top += span * 0.1f;                                   // 머리 위 약간의 여백
+                frame = top - bottom;
+                Vector3 neck = lArm != null && rArm != null ? (lArm.position + rArm.position) * 0.5f : head.position;
+                focus = new Vector3(neck.x, (top + bottom) * 0.5f, neck.z);
+                camLift = 0f;
+            }
+
+            const float fov = 20f;
+            float dist = (frame * 0.5f) / Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad);
+            Vector3 forward = go.transform.forward;
+            Vector3 camPos = focus + forward * dist + Vector3.up * dist * camLift;
+            Quaternion camRot = Quaternion.LookRotation(focus - camPos, Vector3.up);
+            Matrix4x4 view = Matrix4x4.TRS(camPos, camRot, new Vector3(1, 1, -1)).inverse;
+            Matrix4x4 vp = Matrix4x4.Perspective(fov, 1f, 0.01f, 100f) * view;
+            Vector3 toLight = (forward + Vector3.up * 0.8f - go.transform.right * 0.4f).normalized;
+
+            const int S = 1024;
+            var color = new Color[S * S];
+            var depth = new float[S * S];
+            for (int i = 0; i < depth.Length; i++) depth[i] = float.MaxValue;
+            var cache = new Dictionary<Texture, TexData>();
+
+            foreach (var (skin, mesh, l2w) in meshes)
+            {
+                Vector3[] verts = mesh.vertices;
+                Vector3[] norms = mesh.normals;
+                Vector2[] uvs = mesh.uv;
+                int n = verts.Length;
+                var sx = new float[n]; var sy = new float[n]; var sw = new float[n];
+                var wn = new Vector3[n];
+                for (int i = 0; i < n; i++)
+                {
+                    Vector3 wp = l2w.MultiplyPoint3x4(verts[i]);
+                    Vector4 c = vp * new Vector4(wp.x, wp.y, wp.z, 1f);
+                    sw[i] = c.w;
+                    float iw = c.w > 0.0001f ? 1f / c.w : 0f;
+                    sx[i] = (c.x * iw * 0.5f + 0.5f) * S;
+                    sy[i] = (c.y * iw * 0.5f + 0.5f) * S;
+                    wn[i] = norms.Length == n ? l2w.MultiplyVector(norms[i]).normalized : Vector3.up;
+                }
+                Material[] mats = skin.sharedMaterials;
+                for (int sub = 0; sub < mesh.subMeshCount; sub++)
+                {
+                    Material mat = mats.Length > 0 ? mats[Mathf.Min(sub, mats.Length - 1)] : null;
+                    Color tint = Color.white;
+                    Texture tex = null;
+                    if (mat != null)
+                    {
+                        if (mat.HasProperty("_BaseColor")) tint = mat.GetColor("_BaseColor");
+                        else if (mat.HasProperty("_Color")) tint = mat.GetColor("_Color");
+                        if (mat.HasProperty("_BaseMap")) tex = mat.GetTexture("_BaseMap");
+                        if (tex == null) tex = mat.mainTexture;
+                    }
+                    TexData td = ReadTexture(tex, cache);
+                    int[] tris = mesh.GetTriangles(sub);
+                    for (int t = 0; t + 2 < tris.Length; t += 3)
+                    {
+                        int a = tris[t], b = tris[t + 1], c = tris[t + 2];
+                        if (sw[a] <= 0.01f || sw[b] <= 0.01f || sw[c] <= 0.01f) continue;
+                        float area = (sx[b] - sx[a]) * (sy[c] - sy[a]) - (sx[c] - sx[a]) * (sy[b] - sy[a]);
+                        if (Mathf.Abs(area) < 1e-6f) continue;
+                        int x0 = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(sx[a], Mathf.Min(sx[b], sx[c]))));
+                        int x1 = Mathf.Min(S - 1, Mathf.CeilToInt(Mathf.Max(sx[a], Mathf.Max(sx[b], sx[c]))));
+                        int y0 = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(sy[a], Mathf.Min(sy[b], sy[c]))));
+                        int y1 = Mathf.Min(S - 1, Mathf.CeilToInt(Mathf.Max(sy[a], Mathf.Max(sy[b], sy[c]))));
+                        if (x0 > x1 || y0 > y1) continue;
+                        float inv = 1f / area;
+                        for (int py = y0; py <= y1; py++)
+                        {
+                            float fy = py + 0.5f;
+                            for (int px = x0; px <= x1; px++)
+                            {
+                                float fx = px + 0.5f;
+                                float w0 = ((sx[b] - fx) * (sy[c] - fy) - (sx[c] - fx) * (sy[b] - fy)) * inv;
+                                float w1 = ((sx[c] - fx) * (sy[a] - fy) - (sx[a] - fx) * (sy[c] - fy)) * inv;
+                                float w2 = 1f - w0 - w1;
+                                if (w0 < 0f || w1 < 0f || w2 < 0f) continue;
+                                float z = w0 * sw[a] + w1 * sw[b] + w2 * sw[c];
+                                int idx = py * S + px;
+                                if (z >= depth[idx]) continue;
+                                depth[idx] = z;
+                                Color baseCol = tint;
+                                if (td != null && uvs.Length == n)
+                                {
+                                    float u = w0 * uvs[a].x + w1 * uvs[b].x + w2 * uvs[c].x;
+                                    float v = w0 * uvs[a].y + w1 * uvs[b].y + w2 * uvs[c].y;
+                                    u -= Mathf.Floor(u); v -= Mathf.Floor(v);
+                                    int tx = Mathf.Clamp((int)(u * td.W), 0, td.W - 1);
+                                    int ty = Mathf.Clamp((int)(v * td.H), 0, td.H - 1);
+                                    baseCol *= (Color)td.Px[ty * td.W + tx];
+                                }
+                                Vector3 nrm = (wn[a] * w0 + wn[b] * w1 + wn[c] * w2).normalized;
+                                float ndl = Mathf.Max(0f, Vector3.Dot(nrm, toLight));
+                                float shade = Mathf.Min(1.08f, 0.6f + 0.5f * Mathf.SmoothStep(0f, 1f, ndl));
+                                color[idx] = new Color(baseCol.r * shade, baseCol.g * shade, baseCol.b * shade, 1f);
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2x2 평균으로 부드럽게 (512)
+            const int O = S / 2;
+            var outPx = new Color32[O * O];
+            for (int y = 0; y < O; y++)
+                for (int x = 0; x < O; x++)
+                {
+                    float r = 0, g = 0, bl = 0, al = 0;
+                    for (int k = 0; k < 4; k++)
+                    {
+                        Color c = color[(y * 2 + (k >> 1)) * S + x * 2 + (k & 1)];
+                        r += c.r * c.a; g += c.g * c.a; bl += c.b * c.a; al += c.a;
+                    }
+                    outPx[y * O + x] = al > 0f ? (Color32)new Color(r / al, g / al, bl / al, al / 4f) : new Color32(0, 0, 0, 0);
+                }
+            var full = new Texture2D(O, O, TextureFormat.RGBA32, false);
+            full.SetPixels32(outPx);
+            full.Apply();
+            foreach (var entry in meshes) Object.DestroyImmediate(entry.mesh);
+            byte[] png = full.EncodeToPNG();
+            Object.DestroyImmediate(full);
+            return png;
+        }
+
         private static Sprite CapturePortrait(CharacterStatsData data)
         {
             GameObject prefab = data.modelPrefab;
@@ -995,156 +1183,12 @@ namespace LastTruck.Networking.EditorTools
             try
             {
                 go.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
-                Animator animator = go.GetComponentInChildren<Animator>(true);
-
-                Transform root = animator != null ? animator.transform : go.transform;
-                Transform head = animator != null ? (FindHumanBone(root, animator.avatar, "Head") ?? FindDeep(root, "mixamorig:Head")) : null;
-
-                var skins = go.GetComponentsInChildren<SkinnedMeshRenderer>(true).Where(x => x.sharedMesh != null && x.gameObject.activeInHierarchy).ToList();
-                var meshes = new List<(SkinnedMeshRenderer skin, Mesh mesh, Matrix4x4 l2w)>();
-                float minY = float.MaxValue, maxY = float.MinValue;
-                foreach (SkinnedMeshRenderer skin in skins)
-                {
-                    var m = new Mesh();
-                    skin.BakeMesh(m, false);
-                    Matrix4x4 l2w = Matrix4x4.TRS(skin.transform.position, skin.transform.rotation, Vector3.one);
-                    foreach (Vector3 v in m.vertices) { float y = l2w.MultiplyPoint3x4(v).y; minY = Mathf.Min(minY, y); maxY = Mathf.Max(maxY, y); }
-                    meshes.Add((skin, m, l2w));
-                }
-                if (meshes.Count == 0) return null;
-                float height = Mathf.Max(0.1f, maxY - minY);
-                float headY = head != null ? head.position.y : minY + height * 0.75f;
-                if (headY < minY || headY > maxY) headY = minY + height * 0.75f;
-                Vector3 focus = new Vector3(0f, Mathf.Lerp(headY, maxY, 0.3f), 0f);
-                float frame = Mathf.Max(maxY - headY, height * 0.22f) * 2.6f;
-
-                const float fov = 20f;
-                float dist = (frame * 0.5f) / Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad);
-                Vector3 forward = go.transform.forward;
-                Vector3 camPos = focus + forward * dist + Vector3.up * dist * 0.08f;
-                Quaternion camRot = Quaternion.LookRotation(focus - camPos, Vector3.up);
-                Matrix4x4 view = Matrix4x4.TRS(camPos, camRot, new Vector3(1, 1, -1)).inverse;
-                Matrix4x4 vp = Matrix4x4.Perspective(fov, 1f, 0.01f, 100f) * view;
-                Vector3 toLight = (forward + Vector3.up * 0.8f - go.transform.right * 0.4f).normalized;
-
-                const int S = 1024;
-                var color = new Color[S * S];
-                var depth = new float[S * S];
-                for (int i = 0; i < depth.Length; i++) depth[i] = float.MaxValue;
-                var cache = new Dictionary<Texture, TexData>();
-
-                foreach (var (skin, mesh, l2w) in meshes)
-                {
-                    Vector3[] verts = mesh.vertices;
-                    Vector3[] norms = mesh.normals;
-                    Vector2[] uvs = mesh.uv;
-                    int n = verts.Length;
-                    var sx = new float[n]; var sy = new float[n]; var sw = new float[n];
-                    var wn = new Vector3[n];
-                    for (int i = 0; i < n; i++)
-                    {
-                        Vector3 wp = l2w.MultiplyPoint3x4(verts[i]);
-                        Vector4 c = vp * new Vector4(wp.x, wp.y, wp.z, 1f);
-                        sw[i] = c.w;
-                        float iw = c.w > 0.0001f ? 1f / c.w : 0f;
-                        sx[i] = (c.x * iw * 0.5f + 0.5f) * S;
-                        sy[i] = (c.y * iw * 0.5f + 0.5f) * S;
-                        wn[i] = norms.Length == n ? l2w.MultiplyVector(norms[i]).normalized : Vector3.up;
-                    }
-                    Material[] mats = skin.sharedMaterials;
-                    for (int sub = 0; sub < mesh.subMeshCount; sub++)
-                    {
-                        Material mat = mats.Length > 0 ? mats[Mathf.Min(sub, mats.Length - 1)] : null;
-                        Color tint = Color.white;
-                        Texture tex = null;
-                        if (mat != null)
-                        {
-                            if (mat.HasProperty("_BaseColor")) tint = mat.GetColor("_BaseColor");
-                            else if (mat.HasProperty("_Color")) tint = mat.GetColor("_Color");
-                            if (mat.HasProperty("_BaseMap")) tex = mat.GetTexture("_BaseMap");
-                            if (tex == null) tex = mat.mainTexture;
-                        }
-                        TexData td = ReadTexture(tex, cache);
-                        int[] tris = mesh.GetTriangles(sub);
-                        for (int t = 0; t + 2 < tris.Length; t += 3)
-                        {
-                            int a = tris[t], b = tris[t + 1], c = tris[t + 2];
-                            if (sw[a] <= 0.01f || sw[b] <= 0.01f || sw[c] <= 0.01f) continue;
-                            float area = (sx[b] - sx[a]) * (sy[c] - sy[a]) - (sx[c] - sx[a]) * (sy[b] - sy[a]);
-                            if (Mathf.Abs(area) < 1e-6f) continue;
-                            int x0 = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(sx[a], Mathf.Min(sx[b], sx[c]))));
-                            int x1 = Mathf.Min(S - 1, Mathf.CeilToInt(Mathf.Max(sx[a], Mathf.Max(sx[b], sx[c]))));
-                            int y0 = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(sy[a], Mathf.Min(sy[b], sy[c]))));
-                            int y1 = Mathf.Min(S - 1, Mathf.CeilToInt(Mathf.Max(sy[a], Mathf.Max(sy[b], sy[c]))));
-                            if (x0 > x1 || y0 > y1) continue;
-                            float inv = 1f / area;
-                            for (int py = y0; py <= y1; py++)
-                            {
-                                float fy = py + 0.5f;
-                                for (int px = x0; px <= x1; px++)
-                                {
-                                    float fx = px + 0.5f;
-                                    float w0 = ((sx[b] - fx) * (sy[c] - fy) - (sx[c] - fx) * (sy[b] - fy)) * inv;
-                                    float w1 = ((sx[c] - fx) * (sy[a] - fy) - (sx[a] - fx) * (sy[c] - fy)) * inv;
-                                    float w2 = 1f - w0 - w1;
-                                    if (w0 < 0f || w1 < 0f || w2 < 0f) continue;
-                                    float z = w0 * sw[a] + w1 * sw[b] + w2 * sw[c];
-                                    int idx = py * S + px;
-                                    if (z >= depth[idx]) continue;
-                                    depth[idx] = z;
-                                    Color baseCol = tint;
-                                    if (td != null && uvs.Length == n)
-                                    {
-                                        float u = w0 * uvs[a].x + w1 * uvs[b].x + w2 * uvs[c].x;
-                                        float v = w0 * uvs[a].y + w1 * uvs[b].y + w2 * uvs[c].y;
-                                        u -= Mathf.Floor(u); v -= Mathf.Floor(v);
-                                        int tx = Mathf.Clamp((int)(u * td.W), 0, td.W - 1);
-                                        int ty = Mathf.Clamp((int)(v * td.H), 0, td.H - 1);
-                                        baseCol *= (Color)td.Px[ty * td.W + tx];
-                                    }
-                                    Vector3 nrm = (wn[a] * w0 + wn[b] * w1 + wn[c] * w2).normalized;
-                                    float ndl = Mathf.Max(0f, Vector3.Dot(nrm, toLight));
-                                    float shade = Mathf.Min(1.08f, 0.6f + 0.5f * Mathf.SmoothStep(0f, 1f, ndl));
-                                    color[idx] = new Color(baseCol.r * shade, baseCol.g * shade, baseCol.b * shade, 1f);
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // 2x2 평균으로 부드럽게 (512)
-                const int O = S / 2;
-                var outPx = new Color32[O * O];
-                for (int y = 0; y < O; y++)
-                    for (int x = 0; x < O; x++)
-                    {
-                        float r = 0, g = 0, bl = 0, al = 0;
-                        for (int k = 0; k < 4; k++)
-                        {
-                            Color c = color[(y * 2 + (k >> 1)) * S + x * 2 + (k & 1)];
-                            r += c.r * c.a; g += c.g * c.a; bl += c.b * c.a; al += c.a;
-                        }
-                        outPx[y * O + x] = al > 0f ? (Color32)new Color(r / al, g / al, bl / al, al / 4f) : new Color32(0, 0, 0, 0);
-                    }
-                var full = new Texture2D(O, O, TextureFormat.RGBA32, false);
-                full.SetPixels32(outPx);
-                full.Apply();
-                foreach (var entry in meshes) Object.DestroyImmediate(entry.mesh);
-
+                byte[] png = RenderPortraitPng(go);
+                if (png == null) return null;
                 string id = data.name.Replace("CharacterData_", string.Empty);
                 string path = $"{PortraitDir}/{id}.png";
-                System.IO.File.WriteAllBytes(path, full.EncodeToPNG());
-                Object.DestroyImmediate(full);
-                AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
-                var importer = (TextureImporter)AssetImporter.GetAtPath(path);
-                if (importer != null && (importer.textureType != TextureImporterType.Sprite || !importer.alphaIsTransparency))
-                {
-                    importer.textureType = TextureImporterType.Sprite;
-                    importer.spriteImportMode = SpriteImportMode.Single;
-                    importer.alphaIsTransparency = true;
-                    importer.SaveAndReimport();
-                }
-                return AssetDatabase.LoadAssetAtPath<Sprite>(path);
+                System.IO.File.WriteAllBytes(path, png);
+                return ImportPortraitSprite(path);
             }
             finally
             {
@@ -1152,6 +1196,503 @@ namespace LastTruck.Networking.EditorTools
             }
         }
 
+        private static Sprite ImportPortraitSprite(string path)
+        {
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+            var importer = (TextureImporter)AssetImporter.GetAtPath(path);
+            if (importer != null && (importer.textureType != TextureImporterType.Sprite || !importer.alphaIsTransparency))
+            {
+                importer.textureType = TextureImporterType.Sprite;
+                importer.spriteImportMode = SpriteImportMode.Single;
+                importer.alphaIsTransparency = true;
+                importer.SaveAndReimport();
+            }
+            return AssetDatabase.LoadAssetAtPath<Sprite>(path);
+        }
+
+
+        // ───────────────────── 캐릭터 선택 초상화: 캐릭터별 애니메이션 마지막 자세 ─────────────────────
+        // 에디터 정지 상태에서는 Humanoid 자세가 안 나오므로 플레이를 누른 순간 자세를 잡아 찍고, 플레이를 끄면 적용한다.
+        private static readonly Dictionary<string, string> PortraitPoseClips = new Dictionary<string, string>
+        {
+            { "Army", "Ranged_2H_Aiming" },
+            { "Boxer", "Melee_Unarmed_Idle" },
+            { "Explorer", "Waving" },
+            { "Police", "Dodge_Left" },
+            { "Miner", "Holding_C" },
+            { "Nurse", "Melee_Block" },
+            { "Mechanic", "Ranged_1H_Aiming" },
+            { "Chef", "Working_C" },
+            { "BlackSmith", "Run" },
+            { "Scientist", "Fishing_Bite" },
+        };
+        private const string PosedPortraitMarker = "Assets/LastTruck/Character/Baked/portraits_posed_v5.txt";
+        private const string PosedPortraitPrefKey = "LastTruck.CharacterTripoModelTool.PosedPortraitNextPlay";
+        private const string PosedPortraitPending = "Library/LastTruck_PosedPortraits.txt";
+
+        private static void OnPlayModeChangedForPortraits(PlayModeStateChange state)
+        {
+            try
+            {
+                if (state == PlayModeStateChange.EnteredPlayMode)
+                {
+                    if (!EditorPrefs.GetBool(PosedPortraitPrefKey, false)) return;
+                    EditorPrefs.SetBool(PosedPortraitPrefKey, false);
+                    CapturePosedPortraitsInPlayMode();
+                }
+                else if (state == PlayModeStateChange.EnteredEditMode)
+                {
+                    if (System.IO.File.Exists(PosedPortraitPending)) ApplyPosedPortraits();
+                }
+            }
+            catch (System.Exception ex) { Debug.LogException(ex); }
+        }
+
+        private static void CapturePosedPortraitsInPlayMode()
+        {
+            var catalog = AssetDatabase.LoadAssetAtPath<LastTruck.Networking.CharacterCatalog>("Assets/LastTruck/Multiplayer/Resources/CharacterCatalog.asset");
+            if (catalog == null) return;
+            if (!System.IO.Directory.Exists(PortraitDir)) System.IO.Directory.CreateDirectory(PortraitDir);
+            if (UseGameShaderPortraits) BackupNoShaderPortraitsOnce();
+            var pending = new System.Text.StringBuilder();
+            foreach (CharacterStatsData data in catalog.Characters)
+            {
+                if (data == null || data.modelPrefab == null) continue;
+                string id = data.name.Replace("CharacterData_", string.Empty);
+                PortraitPoseClips.TryGetValue(id, out string clipName);
+                AnimationClip clip = string.IsNullOrEmpty(clipName) ? null : FindPoseClip(clipName, data.modelPrefab);
+                byte[] png = RenderPosedPortrait(data.modelPrefab, clip);
+                if (png == null) { pending.AppendLine($"{id}|-|실패"); continue; }
+                System.IO.File.WriteAllBytes($"{PortraitDir}/{id}.png", png);
+                string clipInfo = clip != null ? $"{clip.name} ({AssetDatabase.GetAssetPath(clip)})" : $"{clipName} 못 찾음 → 기본 자세";
+                pending.AppendLine($"{id}|ok|{clipInfo} [{s_LastPortraitMethod}]");
+            }
+            System.IO.File.WriteAllText(PosedPortraitPending, pending.ToString());
+        }
+
+        /// <summary>프리팹을 화면 밖에 복사해서 클립의 마지막 프레임 자세를 잡고 그린다 (플레이 모드 전용).</summary>
+        private static byte[] RenderPosedPortrait(GameObject prefab, AnimationClip clip, bool headshot = false, float clipTime01 = 1f)
+        {
+            var holder = new GameObject("PortraitProbe");
+            holder.SetActive(false);
+            try
+            {
+                GameObject probe = Object.Instantiate(prefab, holder.transform);
+                probe.transform.localPosition = Vector3.zero;
+                probe.transform.localRotation = Quaternion.identity;
+
+                bool logOn = Debug.unityLogger.logEnabled;
+                Debug.unityLogger.logEnabled = false;
+                try
+                {
+                    for (int pass = 0; pass < 4; pass++)
+                        foreach (MonoBehaviour mb in probe.GetComponentsInChildren<MonoBehaviour>(true))
+                            if (mb != null) Object.DestroyImmediate(mb);
+                    foreach (Collider c in probe.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(c);
+                    foreach (Rigidbody rb in probe.GetComponentsInChildren<Rigidbody>(true)) Object.DestroyImmediate(rb);
+                }
+                finally { Debug.unityLogger.logEnabled = logOn; }
+
+                holder.SetActive(true);
+                Animator animator = probe.GetComponentInChildren<Animator>(true);
+                if (animator == null) return null;
+                animator.applyRootMotion = false;
+                animator.Rebind();
+
+                if (clip != null)
+                {
+                    AnimationClipPlayable playable = AnimationPlayableUtilities.PlayClip(animator, clip, out PlayableGraph graph);
+                    try
+                    {
+                        graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+                        playable.SetApplyFootIK(false);
+                        playable.SetTime(Mathf.Clamp(clip.length * clipTime01, 0f, Mathf.Max(0f, clip.length - 0.001f))); // 기본: 마지막 자세
+                        graph.Evaluate(0f);
+                    }
+                    finally { graph.Destroy(); }
+                }
+                else
+                {
+                    for (int i = 0; i < 10; i++) animator.Update(0.1f);
+                }
+                if (headshot)
+                {
+                    s_LastPortraitMethod = "직접 그리기 (증명사진)";
+                    return RenderPortraitPng(probe, true);
+                }
+                if (UseGameShaderPortraits)
+                {
+                    byte[] shaded = RenderPortraitWithCamera(probe);
+                    if (shaded != null) { s_LastPortraitMethod = "게임 셰이더"; return shaded; }
+                    s_LastPortraitMethod = "직접 그리기 (카메라 촬영 실패)";
+                }
+                else s_LastPortraitMethod = "직접 그리기";
+                return RenderPortraitPng(probe);
+            }
+            finally
+            {
+                Object.DestroyImmediate(holder);
+            }
+        }
+
+        /// <summary>이름이 정확히 같은 Humanoid 클립을 찾는다 (Rig_Medium 우선). 없으면 애니메이터 상태 이름으로 찾는다.</summary>
+        private static AnimationClip FindPoseClip(string clipName, GameObject prefab)
+        {
+            AnimationClip best = null;
+            int bestScore = int.MinValue;
+            foreach (string guid in AssetDatabase.FindAssets(clipName + " t:AnimationClip"))
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                foreach (Object obj in AssetDatabase.LoadAllAssetsAtPath(path))
+                {
+                    if (!(obj is AnimationClip c) || c.name.StartsWith("__preview__")) continue;
+                    if (!string.Equals(c.name, clipName, System.StringComparison.OrdinalIgnoreCase)) continue;
+                    int score = (c.isHumanMotion ? 100 : 0) + (path.Contains("Rig_Medium") ? 10 : 0) + (path.EndsWith(".anim") ? 1 : 0);
+                    if (score > bestScore) { best = c; bestScore = score; }
+                }
+            }
+            if (best != null) return best;
+
+            // 애니메이터 상태 이름으로 찾기 (예: "Run" 상태)
+            Animator animator = prefab.GetComponentInChildren<Animator>(true);
+            var controller = animator != null ? animator.runtimeAnimatorController as UnityEditor.Animations.AnimatorController : null;
+            if (controller != null)
+            {
+                foreach (var layer in controller.layers)
+                {
+                    AnimationClip found = FindStateClip(layer.stateMachine, clipName);
+                    if (found != null) return found;
+                }
+            }
+            if (string.Equals(clipName, "Run", System.StringComparison.OrdinalIgnoreCase))
+                return FindPoseClip("Running_A", prefab);
+            return null;
+        }
+
+        private static AnimationClip FindStateClip(UnityEditor.Animations.AnimatorStateMachine sm, string stateName)
+        {
+            if (sm == null) return null;
+            foreach (var cs in sm.states)
+            {
+                if (cs.state == null || !string.Equals(cs.state.name, stateName, System.StringComparison.OrdinalIgnoreCase)) continue;
+                if (cs.state.motion is AnimationClip clip) return clip;
+                if (cs.state.motion is UnityEditor.Animations.BlendTree tree)
+                    foreach (var child in tree.children)
+                        if (child.motion is AnimationClip childClip) return childClip;
+            }
+            foreach (var child in sm.stateMachines)
+            {
+                AnimationClip found = FindStateClip(child.stateMachine, stateName);
+                if (found != null) return found;
+            }
+            return null;
+        }
+
+        private static void ApplyPosedPortraits()
+        {
+            var catalog = AssetDatabase.LoadAssetAtPath<LastTruck.Networking.CharacterCatalog>("Assets/LastTruck/Multiplayer/Resources/CharacterCatalog.asset");
+            string[] lines = System.IO.File.ReadAllLines(PosedPortraitPending);
+            System.IO.File.Delete(PosedPortraitPending);
+            var log = new System.Text.StringBuilder();
+            foreach (string line in lines)
+            {
+                string[] v = line.Split('|');
+                if (v.Length < 3) continue;
+                log.AppendLine($"- {v[0]}: {v[2]}");
+                if (v[1] != "ok" || catalog == null) continue;
+                CharacterStatsData data = catalog.Characters.FirstOrDefault(d => d != null && d.name == "CharacterData_" + v[0]);
+                Sprite sprite = ImportPortraitSprite($"{PortraitDir}/{v[0]}.png");
+                if (data != null && sprite != null) { data.portrait = sprite; EditorUtility.SetDirty(data); }
+            }
+            AssetDatabase.SaveAssets();
+            System.IO.File.WriteAllText(PosedPortraitMarker, log.ToString());
+            AssetDatabase.ImportAsset(PosedPortraitMarker);
+            Debug.Log("[CharacterTripoModelTool] 캐릭터 선택 초상화 (애니메이션 자세)\n" + log);
+        }
+
+
+        // ───────────── 증명사진 (대기방 슬롯, 간호사 기절 알림): Idle 자세, 머리 + 상체 절반 ─────────────
+        // 저장 위치: Resources/Headshots/{캐릭터ID}.png → 게임에서 CharacterCatalog.GetHeadshot()으로 불러온다.
+        private const string HeadshotDir = "Assets/LastTruck/Multiplayer/Resources/Headshots";
+        private const string HeadshotMarker = "Assets/LastTruck/Character/Baked/headshots_v2.txt";
+        private const string HeadshotPrefKey = "LastTruck.CharacterTripoModelTool.HeadshotNextPlay";
+        private const string HeadshotPending = "Library/LastTruck_Headshots.txt";
+
+        [MenuItem("LastTruck/Character/증명사진 다시 찍기 (다음 플레이 때)", priority = 210)]
+        private static void RecaptureHeadshotsMenu()
+        {
+            EditorPrefs.SetBool(HeadshotPrefKey, true);
+            EditorUtility.DisplayDialog("증명사진", "플레이를 한 번 눌렀다가 끄면 캐릭터 증명사진(Idle 자세, 상반신)을 다시 찍어 적용합니다.", "확인");
+        }
+
+        private static void OnPlayModeChangedForHeadshots(PlayModeStateChange state)
+        {
+            try
+            {
+                if (state == PlayModeStateChange.EnteredPlayMode)
+                {
+                    if (!EditorPrefs.GetBool(HeadshotPrefKey, false)) return;
+                    EditorPrefs.SetBool(HeadshotPrefKey, false);
+                    CaptureHeadshotsInPlayMode();
+                }
+                else if (state == PlayModeStateChange.EnteredEditMode)
+                {
+                    if (System.IO.File.Exists(HeadshotPending)) ApplyHeadshots();
+                }
+            }
+            catch (System.Exception ex) { Debug.LogException(ex); }
+        }
+
+        private static void CaptureHeadshotsInPlayMode()
+        {
+            var catalog = AssetDatabase.LoadAssetAtPath<LastTruck.Networking.CharacterCatalog>(CatalogAssetPath);
+            if (catalog == null) return;
+            if (!System.IO.Directory.Exists(HeadshotDir)) System.IO.Directory.CreateDirectory(HeadshotDir);
+            var pending = new System.Text.StringBuilder();
+            foreach (CharacterStatsData data in catalog.Characters)
+            {
+                if (data == null || data.modelPrefab == null) continue;
+                string id = data.name.Replace("CharacterData_", string.Empty);
+                AnimationClip clip = FindIdleClip(data.modelPrefab);
+                byte[] png = RenderPosedPortrait(data.modelPrefab, clip, true, 0f);
+                if (png == null) { pending.AppendLine($"{id}|-|실패"); continue; }
+                System.IO.File.WriteAllBytes($"{HeadshotDir}/{id}.png", png);
+                pending.AppendLine($"{id}|ok|{(clip != null ? clip.name : "Idle 못 찾음 → 기본 자세")}");
+            }
+            System.IO.File.WriteAllText(HeadshotPending, pending.ToString());
+        }
+
+        /// <summary>게임에서 서 있을 때 쓰는 자세: 애니메이터 기본 상태(블렌드 트리면 첫 번째 = 멈춰 있을 때). 없으면 "Idle" 클립.</summary>
+        private static AnimationClip FindIdleClip(GameObject prefab)
+        {
+            Animator animator = prefab.GetComponentInChildren<Animator>(true);
+            RuntimeAnimatorController rac = animator != null ? animator.runtimeAnimatorController : null;
+            var over = rac as AnimatorOverrideController;
+            var controller = (over != null ? over.runtimeAnimatorController : rac) as UnityEditor.Animations.AnimatorController;
+            AnimationClip clip = null;
+            if (controller != null && controller.layers.Length > 0)
+            {
+                var sm = controller.layers[0].stateMachine;
+                var st = sm != null ? sm.defaultState : null;
+                if (st != null)
+                {
+                    if (st.motion is AnimationClip c) clip = c;
+                    else if (st.motion is UnityEditor.Animations.BlendTree tree && tree.children.Length > 0)
+                        clip = tree.children.OrderBy(ch => ch.threshold).First().motion as AnimationClip;
+                }
+            }
+            if (clip != null && over != null && over[clip] != null) clip = over[clip];
+            if (clip != null && clip.name.IndexOf("idle", System.StringComparison.OrdinalIgnoreCase) >= 0) return clip;
+            return FindPoseClip("Idle", prefab) ?? FindPoseClip("Idle_A", prefab) ?? clip;
+        }
+
+        private static void ApplyHeadshots()
+        {
+            string[] lines = System.IO.File.ReadAllLines(HeadshotPending);
+            System.IO.File.Delete(HeadshotPending);
+            var log = new System.Text.StringBuilder();
+            foreach (string line in lines)
+            {
+                string[] v = line.Split('|');
+                if (v.Length < 3) continue;
+                log.AppendLine($"- {v[0]}: {v[2]}");
+                if (v[1] == "ok") ImportPortraitSprite($"{HeadshotDir}/{v[0]}.png");
+            }
+            if (!AssetDatabase.IsValidFolder(BakedDir)) AssetDatabase.CreateFolder("Assets/LastTruck/Character", "Baked");
+            System.IO.File.WriteAllText(HeadshotMarker, log.ToString());
+            AssetDatabase.ImportAsset(HeadshotMarker);
+            Debug.Log("[CharacterTripoModelTool] 증명사진 (Idle, 상반신)\n" + log);
+        }
+
+
+        // ───────────── 초상화: 게임 셰이더 버전 / 셰이더 적용 전(직접 그리기) 버전 ─────────────
+        // 기본값: 셰이더 적용 전(직접 그리기). 메뉴 "게임 셰이더 버전으로 다시 찍기"를 누르면 셰이더 버전으로 찍는다.
+        private const string UseGameShaderPrefKey = "LastTruck.CharacterTripoModelTool.PortraitGameShader.v2";
+        private static bool UseGameShaderPortraits => EditorPrefs.GetBool(UseGameShaderPrefKey, false);
+        private const string PortraitBackupDir = "Assets/LastTruck/Multiplayer/Portraits_NoShader~"; // ~ 폴더는 유니티가 읽지 않음 (백업 전용)
+        private static string s_LastPortraitMethod = "";
+
+        [MenuItem("LastTruck/Character/초상화 - 게임 셰이더 버전으로 다시 찍기", priority = 208)]
+        private static void PortraitShaderOnMenu()
+        {
+            EditorPrefs.SetBool(UseGameShaderPrefKey, true);
+            EditorPrefs.SetBool(PosedPortraitPrefKey, true);
+            EditorUtility.DisplayDialog("초상화", "플레이를 한 번 켰다 끄면 게임 셰이더가 적용된 초상화로 바뀝니다.", "확인");
+        }
+
+        [MenuItem("LastTruck/Character/초상화 - 셰이더 적용 전으로 되돌리기", priority = 209)]
+        private static void PortraitShaderOffMenu()
+        {
+            EditorPrefs.SetBool(UseGameShaderPrefKey, false);
+            string log = RestoreNoShaderPortraits();
+            EditorUtility.DisplayDialog("초상화", log, "확인");
+        }
+
+        /// <summary>셰이더 적용 전 초상화를 처음 한 번만 백업해 둔다.</summary>
+        private static void BackupNoShaderPortraitsOnce()
+        {
+            if (System.IO.Directory.Exists(PortraitBackupDir)) return;
+            if (!System.IO.Directory.Exists(PortraitDir)) return;
+            System.IO.Directory.CreateDirectory(PortraitBackupDir);
+            foreach (string f in System.IO.Directory.GetFiles(PortraitDir, "*.png"))
+                System.IO.File.Copy(f, System.IO.Path.Combine(PortraitBackupDir, System.IO.Path.GetFileName(f)), true);
+        }
+
+        /// <summary>백업해 둔 셰이더 적용 전 초상화로 되돌린다.</summary>
+        public static string RestoreNoShaderPortraits()
+        {
+            if (!System.IO.Directory.Exists(PortraitBackupDir)) return "백업이 없습니다 (" + PortraitBackupDir + ")";
+            var catalog = AssetDatabase.LoadAssetAtPath<LastTruck.Networking.CharacterCatalog>("Assets/LastTruck/Multiplayer/Resources/CharacterCatalog.asset");
+            var log = new System.Text.StringBuilder("셰이더 적용 전 초상화로 되돌렸습니다.\n");
+            foreach (string f in System.IO.Directory.GetFiles(PortraitBackupDir, "*.png"))
+            {
+                string id = System.IO.Path.GetFileNameWithoutExtension(f);
+                string path = $"{PortraitDir}/{id}.png";
+                System.IO.File.Copy(f, path, true);
+                Sprite sprite = ImportPortraitSprite(path);
+                CharacterStatsData data = catalog != null ? catalog.Characters.FirstOrDefault(d => d != null && d.name == "CharacterData_" + id) : null;
+                if (data != null && sprite != null) { data.portrait = sprite; EditorUtility.SetDirty(data); }
+                log.AppendLine("- " + id);
+            }
+            AssetDatabase.SaveAssets();
+            return log.ToString();
+        }
+
+        /// <summary>
+        /// 플레이 모드 전용: 실제 카메라(URP)로 찍어서 게임과 같은 셰이더로 보이게 한다.
+        /// 배경을 검정/흰색으로 두 번 찍어 차이로 투명도를 구한다 (URP가 알파를 버려도 투명 배경이 나옴).
+        /// 실패하면 null → 직접 그리기 방식으로 대신 찍는다.
+        /// </summary>
+        private static byte[] RenderPortraitWithCamera(GameObject go)
+        {
+            const int layer = 31;
+            var skins = go.GetComponentsInChildren<SkinnedMeshRenderer>(true).Where(x => x.sharedMesh != null && x.gameObject.activeInHierarchy).ToList();
+            if (skins.Count == 0) return null;
+
+            float minX = float.MaxValue, maxX = float.MinValue, minY = float.MaxValue, maxY = float.MinValue, minZ = float.MaxValue, maxZ = float.MinValue;
+            var baked = new Mesh();
+            foreach (SkinnedMeshRenderer skin in skins)
+            {
+                skin.BakeMesh(baked, false);
+                Matrix4x4 l2w = Matrix4x4.TRS(skin.transform.position, skin.transform.rotation, Vector3.one);
+                foreach (Vector3 v in baked.vertices)
+                {
+                    Vector3 w = l2w.MultiplyPoint3x4(v);
+                    minX = Mathf.Min(minX, w.x); maxX = Mathf.Max(maxX, w.x);
+                    minY = Mathf.Min(minY, w.y); maxY = Mathf.Max(maxY, w.y);
+                    minZ = Mathf.Min(minZ, w.z); maxZ = Mathf.Max(maxZ, w.z);
+                }
+            }
+            Object.DestroyImmediate(baked);
+            float height = Mathf.Max(0.1f, maxY - minY);
+            float width = Mathf.Max(maxX - minX, maxZ - minZ);
+            Vector3 focus = new Vector3((minX + maxX) * 0.5f, (minY + maxY) * 0.5f, (minZ + maxZ) * 0.5f);
+            float frame = Mathf.Max(height, width) * PortraitFrameScale;
+            const float fov = 20f;
+            float dist = (frame * 0.5f) / Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad);
+            Vector3 forward = go.transform.forward;
+            Vector3 camPos = focus + forward * dist + Vector3.up * dist * 0.04f;
+            Vector3 toLight = (forward + Vector3.up * 0.8f - go.transform.right * 0.4f).normalized;
+
+            foreach (Transform t in go.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = layer;
+
+            var camGo = new GameObject("PortraitCamera");
+            var lightGo = new GameObject("PortraitLight");
+            const int S = 1024;
+            var rt = new RenderTexture(S, S, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { antiAliasing = 4 };
+            var disabledLights = new List<Light>();
+            Light oldSun = RenderSettings.sun;
+            RenderTexture prevActive = RenderTexture.active;
+            try
+            {
+                Camera cam = camGo.AddComponent<Camera>();
+                cam.enabled = false;
+                cam.fieldOfView = fov;
+                cam.nearClipPlane = 0.01f;
+                cam.farClipPlane = 100f;
+                cam.cullingMask = 1 << layer;
+                cam.clearFlags = CameraClearFlags.SolidColor;
+                cam.allowHDR = false;
+                cam.transform.SetPositionAndRotation(camPos, Quaternion.LookRotation(focus - camPos, Vector3.up));
+                cam.targetTexture = rt;
+
+                Light key = lightGo.AddComponent<Light>();
+                key.type = LightType.Directional;
+                key.intensity = 1.1f;
+                key.color = Color.white;
+                key.shadows = LightShadows.None;
+                key.cullingMask = 1 << layer;
+                key.transform.rotation = Quaternion.LookRotation(-toLight);
+
+                // 씬 조명은 잠깐 끄고 초상화용 조명만 쓴다 (씬마다 밝기가 달라지지 않게)
+                foreach (Light l in Object.FindObjectsByType<Light>(FindObjectsSortMode.None))
+                    if (l != key && l.enabled) { l.enabled = false; disabledLights.Add(l); }
+                RenderSettings.sun = key;
+
+                Color32[] onBlack = RenderOnce(cam, rt, Color.black);
+                Color32[] onWhite = RenderOnce(cam, rt, Color.white);
+                if (onBlack == null || onWhite == null) return null;
+
+                const int O = S / 2;
+                var outPx = new Color32[O * O];
+                int opaque = 0;
+                for (int y = 0; y < O; y++)
+                    for (int x = 0; x < O; x++)
+                    {
+                        float r = 0, g = 0, b = 0, a = 0;
+                        for (int k = 0; k < 4; k++)
+                        {
+                            int i = (y * 2 + (k >> 1)) * S + x * 2 + (k & 1);
+                            Color cb = onBlack[i], cw = onWhite[i];
+                            float alpha = 1f - Mathf.Max(cw.r - cb.r, Mathf.Max(cw.g - cb.g, cw.b - cb.b));
+                            alpha = Mathf.Clamp01(alpha);
+                            r += cb.r; g += cb.g; b += cb.b; a += alpha; // 검정 배경 색 = 색 × 알파 (미리 곱해진 값)
+                        }
+                        if (a > 0.004f)
+                        {
+                            outPx[y * O + x] = new Color(Mathf.Clamp01(r / a), Mathf.Clamp01(g / a), Mathf.Clamp01(b / a), a / 4f);
+                            if (a / 4f > 0.5f) opaque++;
+                        }
+                        else outPx[y * O + x] = new Color32(0, 0, 0, 0);
+                    }
+                if (opaque < 500) return null; // 아무것도 안 찍힘 → 실패
+
+                var tex = new Texture2D(O, O, TextureFormat.RGBA32, false);
+                tex.SetPixels32(outPx);
+                tex.Apply();
+                byte[] png = tex.EncodeToPNG();
+                Object.DestroyImmediate(tex);
+                return png;
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning("[CharacterTripoModelTool] 카메라 초상화 실패: " + ex.Message);
+                return null;
+            }
+            finally
+            {
+                foreach (Light l in disabledLights) if (l != null) l.enabled = true;
+                RenderSettings.sun = oldSun;
+                RenderTexture.active = prevActive;
+                rt.Release();
+                Object.DestroyImmediate(rt);
+                Object.DestroyImmediate(camGo);
+                Object.DestroyImmediate(lightGo);
+            }
+        }
+
+        private static Color32[] RenderOnce(Camera cam, RenderTexture rt, Color background)
+        {
+            cam.backgroundColor = new Color(background.r, background.g, background.b, 0f);
+            cam.Render();
+            RenderTexture.active = rt;
+            var t = new Texture2D(rt.width, rt.height, TextureFormat.RGBA32, false);
+            t.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
+            t.Apply();
+            Color32[] px = t.GetPixels32();
+            Object.DestroyImmediate(t);
+            return px;
+        }
 
         // ───────────────────── 발 높이: 플레이 모드에서 재기 ─────────────────────
         // 에디터(정지 상태)에서는 Humanoid 애니메이션 자세가 제대로 안 나와서 잰 값이 틀린다.
@@ -1448,6 +1989,40 @@ namespace LastTruck.Networking.EditorTools
             catch (System.Exception ex) { Debug.LogException(ex); log.AppendLine("오류: " + ex.Message); }
             System.IO.File.WriteAllText(SingleAvatarFixMarker, log.ToString());
             AssetDatabase.ImportAsset(SingleAvatarFixMarker);
+            return log.ToString();
+        }
+
+        // ───────────────────── 과학자 모델만 scientist_2로 교체 ─────────────────────
+        private const string Scientist2Marker = "Assets/LastTruck/Character/Baked/scientist2_applied.txt";
+
+        /// <summary>
+        /// Scientist 싱글/네트워크 프리팹의 모델만 New Folder/scientist_2.fbx로 바꾼다.
+        /// 능력·스탯·애니메이터(애니메이션)·충돌체 등은 프리팹에 그대로 남고, 보이는 모델(메쉬/뼈/아바타)만 바뀐다.
+        /// 셰이더는 기존 Scientist_Character 머티리얼(같은 텍스처), 키는 예전 BlackSmith 기준값.
+        /// </summary>
+        private static string ApplyScientist2()
+        {
+            var log = new System.Text.StringBuilder();
+            try
+            {
+                const string refFile = "Assets/LastTruck/Character/Baked/reference_blacksmith.txt";
+                if (System.IO.File.Exists(refFile))
+                    s_RefWorldHeight = float.Parse(System.IO.File.ReadAllText(refFile).Split('|')[0], System.Globalization.CultureInfo.InvariantCulture);
+
+                Entry e = Make("scientist_2", "scientist_boy_3d_model_basecolor", "Scientist");
+                log.AppendLine(Apply(e));
+                MarkApplied(e);
+                AssetDatabase.SaveAssets();
+                RestoreAllPrefabs();   // 교체 직후 뼈 위치 보정 (머리만 보이는 문제 방지)
+
+                // 다음 플레이 한 번: 과학자 초상화 다시 찍기 + 발 높이 기록
+                EditorPrefs.SetBool(PosedPortraitPrefKey, true);
+                EditorPrefs.SetBool(MeasureFeetPrefKey, true);
+            }
+            catch (System.Exception ex) { Debug.LogException(ex); log.AppendLine("오류: " + ex.Message); }
+            finally { s_RefWorldHeight = null; }
+            System.IO.File.WriteAllText(Scientist2Marker, log.ToString());
+            AssetDatabase.ImportAsset(Scientist2Marker);
             return log.ToString();
         }
         private static Transform TopChildUnder(Transform parent, Transform t)

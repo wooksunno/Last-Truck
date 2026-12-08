@@ -76,7 +76,17 @@ namespace LastTruck
             right.Add(bar);
 
             _facilityTimer = MakeLabel(m.timerText ?? "", "tw-fac-timer");
-            right.Add(_facilityTimer);
+            if (!string.IsNullOrEmpty(m.timeBadge))
+            {
+                // 시간 옆에 "단축" (대장장이 등 가공 시간 감소)
+                var timerRow = Row("tw-fac-timer-row");
+                timerRow.style.justifyContent = Justify.Center;
+                timerRow.style.alignItems = Align.Center;
+                timerRow.Add(_facilityTimer);
+                timerRow.Add(MakeTimeBadge(m.timeBadge));
+                right.Add(timerRow);
+            }
+            else right.Add(_facilityTimer);
             if (!string.IsNullOrEmpty(m.statusText)) right.Add(MakeLabel(m.statusText, "tw-fac-status"));
             if (!string.IsNullOrEmpty(m.message)) right.Add(MakeLabel(m.message, "tw-proc-message"));
 

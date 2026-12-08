@@ -81,6 +81,26 @@ namespace LastTruck.Networking
             return data != null ? data.portrait : null;
         }
 
+        /// <summary>Resources 아래 증명사진 폴더 (Idle 자세, 머리 + 상체 절반). 파일 이름 = 캐릭터 ID (예: Nurse).</summary>
+        public const string HeadshotResourcesFolder = "Headshots/";
+
+        [System.NonSerialized] private Dictionary<string, Sprite> _headshots;
+
+        /// <summary>증명사진(대기방, 간호사 기절 알림 등). 아직 없으면 캐릭터 선택 초상화를 대신 쓴다.</summary>
+        public Sprite GetHeadshot(int index)
+        {
+            CharacterStatsData data = Get(ClampIndex(index));
+            if (data == null) return null;
+            string id = data.name.Replace("CharacterData_", string.Empty);
+            if (_headshots == null) _headshots = new Dictionary<string, Sprite>();
+            if (!_headshots.TryGetValue(id, out Sprite sprite) || sprite == null)
+            {
+                sprite = Resources.Load<Sprite>(HeadshotResourcesFolder + id);
+                if (sprite != null) _headshots[id] = sprite;
+            }
+            return sprite != null ? sprite : data.portrait;
+        }
+
         #endregion
 
         #region 어디서든 쓰는 공용 인스턴스

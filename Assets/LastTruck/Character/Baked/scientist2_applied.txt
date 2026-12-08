@@ -1,0 +1,5 @@
+[scientist_2]
+- 크기 조정 (BlackSmith 키 2.27에 맞춤): Scale Factor 2.2732
+- Scientist: 모델을 scientist_2로 교체 (몸 조각 1개, Avatar=scientist_2Avatar)
+- NetworkPlayer_Scientist: 모델을 scientist_2로 교체 (몸 조각 1개, Avatar=scientist_2Avatar)
+

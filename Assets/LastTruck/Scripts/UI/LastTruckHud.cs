@@ -84,6 +84,7 @@ namespace LastTruck
         private MissionHud _mission;
         private WeatherKitHud _weatherKit;
         private AchievementHud _achievements;
+        private NurseDownedHud _nurseDowned;   // 간호사: 기절한 동료 알림 카드
         private GameManager.GamePhase _lastPhase = (GameManager.GamePhase)(-1);
         private int _lastCycle = -1;
         private GameManager _lastGm;
@@ -134,6 +135,62 @@ namespace LastTruck
         private void OnDestroy()
         {
             if (_instance == this) _instance = null;
+            ReleaseRuntimeFont(_sdfFont);
+            _sdfFont = null;
+        }
+
+        // ------------------------------------------------------------------ 실행 중 만든 SDF 글꼴
+        // 플레이를 끌 때 유니티가 "안 쓰는 에셋"을 정리하면서 이 글꼴(아틀라스/머티리얼)을 먼저 지워 버리면,
+        // 아직 남은 UI 글자가 마지막으로 그려질 때 MeshGenerator.DrawText에서 NullReferenceException이 난다.
+        // → 자동 정리에서 빼 두고(DontUnloadUnusedAsset), UI가 다 사라진 뒤에 직접 지운다.
+
+        /// <summary>UI Toolkit용 SDF 글꼴을 만든다 (자동 정리에서 제외).</summary>
+        public static FontAsset CreateRuntimeFont(Font font)
+        {
+            if (font == null) return null;
+            FontAsset f = FontAsset.CreateFontAsset(font, 90, 9, GlyphRenderMode.SDFAA, 1024, 1024, AtlasPopulationMode.Dynamic, true);
+            KeepFontAlive(f);
+            return f;
+        }
+
+        private static void KeepFontAlive(FontAsset f)
+        {
+            if (f == null) return;
+            f.hideFlags |= HideFlags.DontUnloadUnusedAsset;
+            if (f.material != null) f.material.hideFlags |= HideFlags.DontUnloadUnusedAsset;
+            if (f.atlasTextures != null)
+                foreach (Texture2D t in f.atlasTextures)
+                    if (t != null) t.hideFlags |= HideFlags.DontUnloadUnusedAsset;
+        }
+
+        /// <summary>글꼴을 바로 지우지 않고, 화면의 글자가 다 정리된 다음에 지운다.</summary>
+        public static void ReleaseRuntimeFont(FontAsset f)
+        {
+            if (f == null) return;
+            KeepFontAlive(f);   // 쓰는 동안 늘어난 아틀라스도 같이 보호
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.delayCall += () => UnityEditor.EditorApplication.delayCall += () => DestroyFontNow(f);
+#else
+            DestroyFontNow(f);
+#endif
+        }
+
+        private static void DestroyFontNow(FontAsset f)
+        {
+            if (f == null) return;
+            Material mat = f.material;
+            var textures = f.atlasTextures;
+            if (textures != null)
+                foreach (Texture2D t in textures)
+                    if (t != null) DestroyRuntimeObject(t);
+            if (mat != null) DestroyRuntimeObject(mat);
+            DestroyRuntimeObject(f);
+        }
+
+        private static void DestroyRuntimeObject(Object o)
+        {
+            if (Application.isPlaying) Object.Destroy(o);
+            else Object.DestroyImmediate(o);
         }
 
         private void Build()
@@ -150,7 +207,7 @@ namespace LastTruck
 
             // SDF 글꼴: 굵게/외곽선 같은 글자 효과가 SDF에서만 제대로 나온다 (한글은 처음 쓸 때 하나씩 채워진다)
             if (_skin.font != null)
-                _sdfFont = FontAsset.CreateFontAsset(_skin.font, 90, 9, GlyphRenderMode.SDFAA, 1024, 1024, AtlasPopulationMode.Dynamic, true);
+                _sdfFont = CreateRuntimeFont(_skin.font);
             _fontDef = _sdfFont != null
                 ? new StyleFontDefinition(FontDefinition.FromSDFFont(_sdfFont))
                 : (_skin.font != null ? new StyleFontDefinition(_skin.font) : new StyleFontDefinition(StyleKeyword.Null));
@@ -168,6 +225,8 @@ namespace LastTruck
             _weatherKit = new LastTruck.WeatherKitHud();
             _achievements = new AchievementHud(_fontDef, _skin.panelBrownDark);   // 도전과제 (성장 임무): 달성 알림만 (목록은 트럭 창의 도전과제 탭)
             _achievements.Build(_hudRoot);
+            _nurseDowned = new NurseDownedHud(_fontDef);       // 간호사 전용: 동료 기절 알림 (타이머 아래)
+            _nurseDowned.Build(_hudRoot);
             BuildKeyHints(_hudRoot);
 
             // 토스트 문서 (팝업 앞)
@@ -578,6 +637,7 @@ namespace LastTruck
             UpdateDial();
             if (_weatherKit != null) _weatherKit.Tick();
             if (_achievements != null) _achievements.Tick();
+            if (_nurseDowned != null) _nurseDowned.Tick();
             UpdateTruck();
             UpdateToast();
             UpdateEnding();
@@ -903,6 +963,18 @@ namespace LastTruck
                 return;
             }
             _toast.style.opacity = Mathf.Clamp01(left / 0.4f);
+            CenterToastOnScreen();
+        }
+
+        /// <summary>안내 문구를 화면 가로 정중앙에 맞춘다 (문구 길이가 바뀌어도, 부모 영역이 화면보다 좁아도).</summary>
+        private void CenterToastOnScreen()
+        {
+            if (_toast == null || _toast.panel == null || _toast.parent == null) return;
+            float screenWidth = _toast.panel.visualTree.layout.width;
+            float width = _toast.layout.width;
+            if (float.IsNaN(screenWidth) || float.IsNaN(width) || width <= 0f) return;
+            _toast.style.translate = new Translate(0, 0);
+            _toast.style.left = (screenWidth - width) * 0.5f - _toast.parent.worldBound.x;
         }
     }
 }

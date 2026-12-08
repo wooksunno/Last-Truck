@@ -23,6 +23,7 @@ namespace Combat
         {
             PoliceMarkVisual visual = Find<PoliceMarkVisual>(target, true);
             if (visual != null) visual.Begin(until);
+            PoliceMarkIcon.Show(target, until);   // 머리 위 과녁 아이콘 + 남은 시간 원
         }
 
         /// <summary>표식 추가 피해가 들어갔을 때 잠깐 번쩍.</summary>
@@ -30,6 +31,7 @@ namespace Combat
         {
             PoliceMarkVisual visual = Find<PoliceMarkVisual>(target, false);
             if (visual != null && visual.Attached) visual._flashUntil = Time.time + FlashSeconds;
+            PoliceMarkIcon.Pulse(target);
         }
 
         /// <summary>표식 연출 즉시 끄기 (몬스터 사망 등).</summary>
@@ -37,6 +39,7 @@ namespace Combat
         {
             PoliceMarkVisual visual = Find<PoliceMarkVisual>(target, false);
             if (visual != null) visual.Stop();
+            PoliceMarkIcon.Hide(target);
         }
 
         protected override void Configure(Material material)

@@ -13,5 +13,5 @@ MonoBehaviour:
   m_Name: Ability_Boxer
   m_EditorClassIdentifier: Assembly-CSharp::LastTruck.PlayerAbility_Boxer
   cooldown: 0
-  stunChance: 0.2
+  stunChance: 0.3
   stunDuration: 2

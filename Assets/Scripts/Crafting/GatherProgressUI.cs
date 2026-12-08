@@ -165,6 +165,19 @@ private void Update()
             {
                 UpdateLabel();
                 float p = !holding ? 0f : gathering ? _playerInteract.HoldProgress01 : eating ? _eat.HoldProgress01 : _trap.HoldProgress01;
+                // 수리공: 트럭 수리가 기본(10초)보다 빠르면 게이지에 "기본 위치" 눈금과 보통 속도 선을 같이 그린다
+                float baseRatio = 1f;
+                string abilityCaption = null;
+                if (gathering && _playerInteract.CurrentInteractable is LastTruck.TruckInteractable truck)
+                {
+                    float need = truck.RequiredHoldSeconds;
+                    if (need > 0f && need < TruckRepair.BaseRepairHoldSeconds * 0.99f)
+                    {
+                        baseRatio = need / TruckRepair.BaseRepairHoldSeconds;
+                        abilityCaption = $"수리공 −{Mathf.RoundToInt((1f - baseRatio) * 100f)}%";
+                    }
+                }
+                _hud.SetAbilitySpeed(holding ? baseRatio : 1f, holding ? abilityCaption : null);
                 _hud.SetGauge(holding, p);
                 return;
             }

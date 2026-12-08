@@ -203,7 +203,7 @@ namespace LastTruck.Networking
                 string safeName = Plain(e.DisplayName);
                 s.name.text = e.IsLocal ? $"{safeName} <color=#E8A14A>(나)</color>" : safeName;
                 Show(s.host, host);
-                SetPortrait(s.portrait, catalog != null ? catalog.GetPortrait(e.CharacterIndex) : null);
+                SetPortrait(s.portrait, catalog != null ? catalog.GetHeadshot(e.CharacterIndex) : null);
                 s.character.text = catalog != null ? Plain(catalog.GetDisplayName(e.CharacterIndex)) : string.Empty;
                 s.pill.text = host ? "방장" : ready ? "준비 완료" : "대기 중";
                 s.pill.EnableInClassList("mn-pill--host", host);

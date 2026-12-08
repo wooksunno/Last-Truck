@@ -99,6 +99,7 @@ namespace CraftingSystem
             public string message;
             public string buttonLabel; public bool buttonEnabled; public Action onButton;   // 현장 시설용 "가공하기" 버튼
             public string discountBadge;     // 고유 능력 할인 배지 문구 (비어 있으면 표시 안 함)
+            public string timeBadge;         // 고유 능력으로 가공 시간이 줄면 "단축" (시간 옆에 작은 표시, 비어 있으면 표시 안 함)
         }
 
         public class SlotRef

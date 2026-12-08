@@ -14,7 +14,7 @@ namespace LastTruck
         private const string UssPath = "UI/LastTruckGather";
 
         private VisualElement _root, _plate, _gauge;
-        private Label _name, _sub, _percent;
+        private Label _name, _sub, _percent, _abilityCaption;
         private RingGauge _ring;
         private Vector2 _platePos;
         private bool _platePosValid;
@@ -62,6 +62,15 @@ namespace LastTruck
             _gauge.Add(_ring);
             _percent = MakeLabel("", "gh-percent", font);
             _gauge.Add(_percent);
+            // 고유 능력으로 빨라졌을 때 게이지 아래 작은 글씨 (예: "수리공 −40%")
+            _abilityCaption = MakeLabel("", "gh-sub", font);
+            _abilityCaption.style.position = Position.Absolute;
+            _abilityCaption.style.top = 66; _abilityCaption.style.left = -60; _abilityCaption.style.right = -60;
+            _abilityCaption.style.unityTextAlign = TextAnchor.MiddleCenter;
+            _abilityCaption.style.color = new Color(0.55f, 0.95f, 1f, 1f);
+            _abilityCaption.style.unityFontStyleAndWeight = FontStyle.Bold;
+            _abilityCaption.style.display = DisplayStyle.None;
+            _gauge.Add(_abilityCaption);
             _gauge.style.display = DisplayStyle.None;
             root.Add(_gauge);
         }
@@ -110,6 +119,18 @@ namespace LastTruck
             _plate.style.top = _platePos.y;
         }
 
+        /// <summary>
+        /// 고유 능력으로 빨라진 홀드 (예: 수리공). ratio = 실제 시간 / 기본 시간 (1이면 표시 안 함).
+        /// 게이지에 "기본 속도라면 끝났을 때 여기까지" 눈금 + 안쪽에 보통 속도 선을 그린다.
+        /// </summary>
+        public void SetAbilitySpeed(float ratio, string caption)
+        {
+            _ring.BaseRatio = ratio < 0.99f ? Mathf.Clamp01(ratio) : 1f;
+            bool show = !string.IsNullOrEmpty(caption) && ratio < 0.99f;
+            _abilityCaption.text = show ? caption : "";
+            _abilityCaption.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
+        }
+
         /// <summary>원형 게이지 (progress 0~1).</summary>
         public void SetGauge(bool show, float progress)
         {
@@ -145,6 +166,14 @@ namespace LastTruck
                 set { if (!Mathf.Approximately(_progress, value)) { _progress = value; MarkDirtyRepaint(); } }
             }
 
+            private float _baseRatio = 1f;
+            /// <summary>1 미만이면: 그 위치에 "기본 속도" 눈금 + 안쪽에 보통 속도 진행선.</summary>
+            public float BaseRatio
+            {
+                get => _baseRatio;
+                set { if (!Mathf.Approximately(_baseRatio, value)) { _baseRatio = value; MarkDirtyRepaint(); } }
+            }
+
             public RingGauge() { generateVisualContent += Draw; }
 
             private void Draw(MeshGenerationContext ctx)
@@ -161,11 +190,37 @@ namespace LastTruck
                 p.Arc(c, radius, 0f, 360f);
                 p.Stroke();
 
-                if (_progress <= 0.001f) return;
-                p.lineWidth = 6f;
-                p.strokeColor = Color.Lerp(new Color(1f, 0.78f, 0.25f), new Color(0.55f, 0.92f, 0.40f), _progress);
+                bool ability = _baseRatio < 0.99f;
+                if (_progress > 0.001f)
+                {
+                    p.lineWidth = 6f;
+                    p.strokeColor = Color.Lerp(new Color(1f, 0.78f, 0.25f), new Color(0.55f, 0.92f, 0.40f), _progress);
+                    p.BeginPath();
+                    p.Arc(c, radius, -90f, -90f + 360f * _progress);
+                    p.Stroke();
+                }
+                if (!ability) return;
+
+                // 안쪽 희미한 선: 기본 속도였다면 지금 여기까지 (항상 내 게이지보다 뒤처진다)
+                float baseProgress = _progress * _baseRatio;
+                if (baseProgress > 0.001f)
+                {
+                    p.lineWidth = 3f;
+                    p.strokeColor = new Color(1f, 1f, 1f, 0.45f);
+                    p.BeginPath();
+                    p.Arc(c, radius - 7f, -90f, -90f + 360f * baseProgress);
+                    p.Stroke();
+                }
+
+                // 눈금: 내 게이지가 다 찼을 때 기본 속도는 여기까지 (예: 10초 중 6초 = 60%)
+                float a = (-90f + 360f * _baseRatio) * Mathf.Deg2Rad;
+                Vector2 dir = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
+                p.lineWidth = 3f;
+                p.lineCap = LineCap.Butt;
+                p.strokeColor = new Color(1f, 1f, 1f, 0.75f);
                 p.BeginPath();
-                p.Arc(c, radius, -90f, -90f + 360f * _progress);
+                p.MoveTo(c + dir * (radius - 11f));
+                p.LineTo(c + dir * (radius + 6f));
                 p.Stroke();
             }
         }

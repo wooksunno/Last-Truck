@@ -25,6 +25,8 @@ namespace LastTruck
         [SerializeField] private float stepInterval = 0.025f;
         [Tooltip("목표 줌까지 따라가는 속도 (작을수록 부드럽게 미끄러짐)")]
         [SerializeField] private float smoothSpeed = 7f;
+        [Tooltip("게임 시작(카메라를 처음 찾았을 때) 가장 멀리 떨어진 상태로 시작")]
+        [SerializeField] private bool startFullyZoomedOut = true;
         [Tooltip("휠을 위로 굴리면 가까워짐 (false면 반대)")]
         [SerializeField] private bool scrollUpZoomsIn = true;
 
@@ -34,6 +36,7 @@ namespace LastTruck
         private float _lastStepTime = -10f;
         private int _lastDir;
         private float _searchTimer;
+        private readonly System.Collections.Generic.HashSet<int> _seenCameras = new System.Collections.Generic.HashSet<int>();
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Install()
@@ -56,6 +59,12 @@ namespace LastTruck
             if (!_hasTarget)
             {
                 _target = Mathf.Clamp(axis.Value, min, max);
+                // 처음 보는 카메라면 (게임 시작) 가장 멀리서 시작
+                if (startFullyZoomedOut && _seenCameras.Add(_orbital.GetInstanceID()))
+                {
+                    _target = max; // RadialAxis 값이 클수록 멀다
+                    axis.Value = max;
+                }
                 _hasTarget = true;
             }
 
@@ -112,6 +121,12 @@ namespace LastTruck
                 break;
             }
             if (_orbital == null) return false;
+
+            // 배틀그라운드식 구도 (캐릭터를 화면 조금 아래에, 앞/위를 더 보이게). 끄려면 CameraBattlegroundsFraming.Enabled = false
+#pragma warning disable CS0162
+            if (CameraBattlegroundsFraming.Enabled && _orbital.GetComponent<CameraBattlegroundsFraming>() == null)
+                _orbital.gameObject.AddComponent<CameraBattlegroundsFraming>();
+#pragma warning restore CS0162
 
             var controller = _orbital.GetComponent<CinemachineInputAxisController>();
             if (controller != null && controller.Controllers != null)

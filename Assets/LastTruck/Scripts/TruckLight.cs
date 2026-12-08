@@ -1,4 +1,4 @@
-using UnityEngine;
+ï»¿using UnityEngine;
 
 namespace LastTruck
 {
@@ -8,21 +8,35 @@ namespace LastTruck
         [SerializeField] private Light frontLightL;
         [SerializeField] private Light frontLightR;
 
-        [Header("¼³Á¤")]
-        [SerializeField] private bool autoTurnOffOnExit = true; // ÇÏÂ÷ ½Ã ÀÚµ¿À¸·Î ÀüÁ¶µî ²ô±â ¿©ºÎ
+        [Header("ì„¤ì •")]
+        [Tooltip("(ì§€ê¸ˆì€ ì“°ì§€ ì•ŠìŒ) ë‚´ë ¤ë„ ì „ì¡°ë“±ì€ ì¼œì§„ ì±„ë¡œ ë‘”ë‹¤.")]
+        [SerializeField] private bool autoTurnOffOnExit = false;
+
+        [Tooltip("ì”¬ì— ë„£ì–´ ë‘” ë¼ì´íŠ¸ ë°ê¸°ì— ê³±í•˜ëŠ” ê°’ (1 = ì›ë˜ ë°ê¸°, 0.667 = 3ë¶„ì˜ 2).")]
+        [Range(0f, 2f)]
+        [SerializeField] private float brightnessMultiplier = 2f / 3f;
 
         private bool isLightOn = false;
         private bool isDriving = false;
 
+        public bool IsLightOn => isLightOn;
+
+        private void Awake()
+        {
+            // ë°ê¸°ë§Œ ì¡°ì ˆ (ìœ„ì¹˜/ìƒ‰/ë²”ìœ„/ê°ë„ëŠ” ì”¬ ê°’ ê·¸ëŒ€ë¡œ)
+            if (frontLightL != null) frontLightL.intensity *= brightnessMultiplier;
+            if (frontLightR != null && frontLightR != frontLightL) frontLightR.intensity *= brightnessMultiplier;
+        }
+
         private void Start()
         {
-            // °ÔÀÓ ½ÃÀÛ ½Ã ¶óÀÌÆ® OFF ÃÊ±âÈ­
+            // ê²Œì„ ì‹œì‘ ì‹œ ë¼ì´íŠ¸ OFF ì´ˆê¸°í™”
             ApplyLightState(false);
         }
 
         private void Update()
         {
-            // ¿îÀü ÁßÀÏ ¶§¸¸ L Å°·Î ÀüÁ¶µî Åä±Û
+            // ìš´ì „ ì¤‘ì¼ ë•Œë§Œ L í‚¤ë¡œ ì „ì¡°ë“± í† ê¸€
             if (isDriving && KeyBindings.Down(GameAction.TruckLight))
             {
                 ToggleLights();
@@ -42,7 +56,7 @@ namespace LastTruck
         }
 
         /// <summary>
-        /// TruckInteractable¿¡¼­ ¿îÀü ½ÃÀÛ/Á¾·á ½Ã È£Ãâ
+        /// TruckInteractableì—ì„œ ìš´ì „ ì‹œì‘/ì¢…ë£Œ ì‹œ í˜¸ì¶œ. ë‚´ë ¤ë„ ì „ì¡°ë“±ì€ ì¼œì§„ ì±„ë¡œ ë‘”ë‹¤.
         /// </summary>
         public void SetDrivingState(bool driving)
         {

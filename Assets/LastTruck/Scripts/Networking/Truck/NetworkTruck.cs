@@ -264,7 +264,7 @@ namespace LastTruck.Networking
                 if (character == null || !character.IsAlive)
                 {
                     Seats.Set(i, PlayerRef.None);
-                    if (i == DriverSeat) LightsOn = false;
+                    // (운전자가 쓰러져도 라이트는 그대로 둔다)
                     // 탄 채로 죽은 캐릭터는 트럭 밖으로 내려놓는다 (트럭 안에서 충돌이 다시 켜지면 트럭을 밀어낸다).
                     if (character != null) MoveOut(character, i);
                 }
@@ -345,7 +345,7 @@ namespace LastTruck.Networking
             if (seat < 0 || !FindTruck()) return;
 
             Seats.Set(seat, PlayerRef.None);
-            if (seat == DriverSeat) LightsOn = false; // 기존 TruckLight.autoTurnOffOnExit와 같은 동작
+            // 운전자가 내려도 라이트는 켜 둔다 (켜 놓고 내리면 계속 켜져 있게)
 
             NetworkPlayer character = NetworkPlayer.Find(player);
             if (character != null) MoveOut(character, seat);

@@ -189,6 +189,8 @@ namespace LastTruck
                 time.style.width = StyleKeyword.Auto;
                 time.style.minWidth = 60;
                 barRow.Add(status);
+                if (!done && !string.IsNullOrEmpty(m.timeBadge))
+                    barRow.Add(MakeTimeBadge(m.timeBadge));   // 대장장이 등 가공 시간 단축 (큰 표시)
             }
             ui.Add(barRow);
             if (!idle && !done && el != null) { el.bigFill = fill; el.bigPercent = pct; el.bigTimer = time; }
@@ -248,6 +250,19 @@ namespace LastTruck
         }
 
         /// <summary>아래: 취소 / 받기</summary>
+        /// <summary>가공 시간 옆 "단축" 표시: 할인 표시와 같은 모양이지만 시간 글씨에 맞게 크게.</summary>
+        private Label MakeTimeBadge(string text)
+        {
+            Label pill = MakeDiscountPill(text);
+            pill.style.fontSize = 18;
+            pill.style.paddingLeft = 10; pill.style.paddingRight = 10;
+            pill.style.paddingTop = 3; pill.style.paddingBottom = 3;
+            pill.style.marginLeft = 10;
+            pill.style.flexShrink = 0;
+            SetBorder(pill, ForgeGold, 2f, 10f);
+            return pill;
+        }
+
         private void AddSceneButtons(VisualElement ui, PView.SlotInfo sl, bool idle)
         {
             if (idle) return;

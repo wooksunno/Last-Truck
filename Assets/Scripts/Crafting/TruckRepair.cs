@@ -13,6 +13,8 @@ namespace CraftingSystem
     public class TruckRepair : MonoBehaviour
     {
         private const float RepairHoldSeconds = 10f;
+        /// <summary>능력 없이 수리할 때 누르는 시간 (수리공 게이지에 "기본 위치" 눈금을 그릴 때 쓴다).</summary>
+        public const float BaseRepairHoldSeconds = RepairHoldSeconds;
         private const int RepairItemCost = 1;   // 수리 1회에 쓰는 수리 아이템 개수 (수리공은 능력으로 줄어든다, 최소 1개)
 
         private static readonly HashSet<string> RepairItems = new HashSet<string>

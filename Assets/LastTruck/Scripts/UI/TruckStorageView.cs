@@ -35,6 +35,8 @@ namespace LastTruck
             public int count;
             public float durability01 = 1f;
             public Action onClick;
+            public string abilityBadge;   // 고유 능력 표시 (예: "과학자" = 광물 변환 가능). 비어 있으면 표시 안 함
+            public string abilityHint;    // 칸에 마우스를 올렸을 때 아래 안내 줄에 덧붙일 문구
         }
 
         public class Tab
@@ -229,7 +231,8 @@ namespace LastTruck
 
         private void OnDestroy()
         {
-            if (_ownFont != null) Destroy(_ownFont);
+            LastTruckHud.ReleaseRuntimeFont(_ownFont);   // 바로 지우면 플레이 종료 때 DrawText 오류가 난다
+            _ownFont = null;
         }
 
         private void Init(VisualElement root, StyleSheet uss)
@@ -243,7 +246,7 @@ namespace LastTruck
                 _font = LastTruckHud.SharedFont.Value;
             else if (_skin.font != null)
             {
-                _ownFont = FontAsset.CreateFontAsset(_skin.font, 90, 9, GlyphRenderMode.SDFAA, 1024, 1024, AtlasPopulationMode.Dynamic, true);
+                _ownFont = LastTruckHud.CreateRuntimeFont(_skin.font);
                 _font = _ownFont != null ? new StyleFontDefinition(FontDefinition.FromSDFFont(_ownFont)) : new StyleFontDefinition(_skin.font);
             }
         }
@@ -937,7 +940,22 @@ namespace LastTruck
                 b.Add(back);
             }
 
+            if (!string.IsNullOrEmpty(s.abilityBadge))
+            {
+                // 고유 능력(과학자 광물 변환): 칸 왼쪽 위에 청록 표시 + 테두리 청록
+                Label tag = MakeDiscountPill(s.abilityBadge);
+                tag.style.backgroundColor = LabDeep;
+                SetBorder(tag, LabCyan, 1f, 8f);
+                tag.style.fontSize = 11;
+                tag.style.position = Position.Absolute;
+                tag.style.top = 3; tag.style.left = 3; tag.style.marginLeft = 0;
+                b.Add(tag);
+                b.style.borderTopWidth = 2; b.style.borderBottomWidth = 2; b.style.borderLeftWidth = 2; b.style.borderRightWidth = 2;
+                SetBorderColor(b, LabCyan);
+            }
+
             string hint = s.item != null ? s.item.itemName + "  ×" + s.count + (s.item.maxStack <= 1 ? "  (누르면 바로 꺼내기)" : "  (누르면 개수 고르기)") : "";
+            if (!string.IsNullOrEmpty(s.abilityHint)) hint += "  · " + s.abilityHint;
             b.RegisterCallback<PointerEnterEvent>(_ => SetHint(hint));
             return b;
         }

@@ -85,14 +85,24 @@ namespace CraftingSystem
             }
 
             // 보관함 칸
+            CharacterAbilityController slotAbility = LastTruck.Networking.LocalPlayerLookup.AbilityController;
             foreach (InventorySlot slot in GetStorageSlotsSorted(truckInv))
             {
                 InventorySlot captured = slot;
-                m.slots.Add(new LastTruck.TruckStorageView.Slot
+                var view = new LastTruck.TruckStorageView.Slot
                 {
                     item = slot.item, count = slot.count, durability01 = slot.DurabilityRatio,
                     onClick = () => OnStorageSlotClicked(truckInv, captured),
-                });
+                };
+                // 과학자: 변환할 수 있는 광물 칸에 "변환" 표시 (할인과 같은 규칙: 표시 = 그 칸에 생기는 효과)
+                if (slotAbility != null && slot.item != null &&
+                    slotAbility.TryGetMineralConversion(slot.item, true, out string convResultId, out int convIn, out int convOut))
+                {
+                    ItemData convResult = string.IsNullOrEmpty(convResultId) ? null : catalog.GetItem(convResultId);
+                    view.abilityBadge = "변환";
+                    view.abilityHint = $"과학자 변환: {slot.item.itemName} {convIn}개 → {(convResult != null ? convResult.itemName : convResultId)} {convOut}개";
+                }
+                m.slots.Add(view);
             }
             m.emptyText = _storageCategory >= 0 ? "이 분류의 아이템이 없어요" : "보관함이 비어 있어요. 인벤토리 칸을 누르면 여기에 넣어요";
 

@@ -49,6 +49,12 @@ namespace LastTruck
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics() => _instance = null;
 
+        /// <summary>"트럭이 공격받는 중" 배너가 보이면 그 아래쪽 끝(패널 좌표 y), 안 보이면 0.</summary>
+        public static float VisibleBottom =>
+            _instance != null && _instance._banner != null && _instance._bannerShown > 0.02f
+                ? 204f + Mathf.Max(50f, float.IsNaN(_instance._banner.layout.height) ? 0f : _instance._banner.layout.height)
+                : 0f;
+
         #endregion
 
         #region 상태

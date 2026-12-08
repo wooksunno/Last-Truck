@@ -11,3 +11,4 @@ Assets/LastTruck/Character/Prefabs/Police.prefab|eaea30357ac96a34eae99fd3cb7aead
 Assets/LastTruck/Character/Prefabs/Mechanic.prefab|a556c4c3d3ee53b4981b1378cd5cd5a1
 Assets/LastTruck/Character/Prefabs/Scientist.prefab|59e452a46641e714880dd6a5beebce43
 Assets/LastTruck/Character/Prefabs/Army.prefab|517645d8f5593104880640fcb98ef321
+Assets/LastTruck/Character/Prefabs/Scientist.prefab|4d713166529ed1a478debbeeb72e74ad

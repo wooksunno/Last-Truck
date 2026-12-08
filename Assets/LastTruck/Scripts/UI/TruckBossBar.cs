@@ -43,6 +43,16 @@ namespace LastTruck
         private float _alpha;
         private float _lastValue = -1f;
 
+        private static TruckBossBar s_Instance;
+
+        /// <summary>트럭 체력 막대가 화면에 보이면 그 아래쪽 끝(패널 좌표 y), 안 보이면 0. 다른 위쪽 UI가 겹치지 않게 쓴다.</summary>
+        public static float VisibleBottom =>
+            s_Instance != null && s_Instance._built && s_Instance._alpha > 0.02f
+                ? Top + Mathf.Max(56f, float.IsNaN(s_Instance._box.layout.height) ? 0f : s_Instance._box.layout.height)
+                : 0f;
+
+        private void Awake() { s_Instance = this; }
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Bootstrap()
         {
@@ -181,7 +191,7 @@ namespace LastTruck
             bool inGame = gm != null && !gm.IsWaitingForNetworkStart && _truck != null;
             if (!inGame)
             {
-                if (_built) { _alpha = 0f; _box.style.opacity = 0f; }
+                if (_built && _box != null) { _alpha = 0f; _box.style.opacity = 0f; }
                 return;
             }
             if (!EnsureBuilt()) return;

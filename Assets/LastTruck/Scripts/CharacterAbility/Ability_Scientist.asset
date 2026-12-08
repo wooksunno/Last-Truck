@@ -19,7 +19,7 @@ MonoBehaviour:
     inputCount: 5
     resultItemId: iron_ore
     outputCount: 1
-  - inputItemId: iron_ore
+  - inputItemId: copper_ore
     inputCount: 3
-    resultItemId: copper_ore
+    resultItemId: iron_ore
     outputCount: 1

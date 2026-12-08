@@ -920,6 +920,7 @@ private void ShowPopup(string title, System.Action builder)
                 m.inItem = inItem;
                 m.inText = have + "/" + need;
                 m.discountBadge = DiscountBadge(shown, facilityAbility);
+                m.timeBadge = ProcessingTimeBadge(LastTruck.Networking.LocalPlayerLookup.AbilityController);   // 대장장이 등 가공 시간 단축
             }
             else
             {
@@ -1954,6 +1955,13 @@ private void CreatePouchWithdrawPrompt(RectTransform parent, PouchInventory pouc
             return ability.CurrentAbility.AbilityTitle;
         }
 
+        /// <summary>고유 능력(대장장이 등)으로 가공 시간이 줄면 "단축", 아니면 null.</summary>
+        private static string ProcessingTimeBadge(CharacterAbilityController ability)
+        {
+            if (ability == null) return null;
+            return ability.GetCalculatedProcessingTime(100f, false) < 99.9f ? "단축" : null;
+        }
+
         // 대장장이 능력 반영 최종 가공 시간
         private float GetFinalProcessingSeconds(RecipeData recipe)
         {
@@ -2032,6 +2040,7 @@ private void CreatePouchWithdrawPrompt(RectTransform parent, PouchInventory pouc
             // 가공 재료 카드 (고른 재료는 강조). 요리사 등 재료 할인은 내 캐릭터 능력 기준
             CharacterAbilityController processAbility = LastTruck.Networking.LocalPlayerLookup.AbilityController;
             m.discountBadge = DiscountBadge(_selectedProcessRecipe, processAbility);
+            m.timeBadge = ProcessingTimeBadge(processAbility);   // 대장장이 등 가공 시간 단축
             foreach (RecipeData recipe in catalog.GetRecipesForFacility(fac))
             {
                 if (recipe == null || recipe.inputs == null || recipe.inputs.Count == 0 ||

@@ -1,0 +1,10 @@
+- Army: Idle_A
+- BlackSmith: Idle_A
+- Chef: Idle_A
+- Explorer: Idle_A
+- Boxer: Idle_A
+- Miner: Idle_A
+- Nurse: Idle_A
+- Police: Idle_A
+- Mechanic: Idle_A
+- Scientist: Idle_A

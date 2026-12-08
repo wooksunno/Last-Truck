@@ -7,7 +7,7 @@ namespace LastTruck
     {
         [Header("복서 능력 설정")]
         [Range(0f, 1f)]
-        [SerializeField] private float stunChance = 0.2f;     // 기절 확률 20%
+        [SerializeField] private float stunChance = 0.3f;     // 기절 확률 30%
         [SerializeField] private float stunDuration = 2f;     // 기절 2초
 
         public override void Execute(Character caster)
