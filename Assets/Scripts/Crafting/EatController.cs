@@ -240,7 +240,7 @@ private bool IsHealthFull()
             if (edible.weaponUpgrade && !PlayerGear.CanUpgradeWeapon)
                 return;
 
-            if (!_inventory.RemoveItem(item, 1))
+            if (!_inventory.ConsumeHeld(item, 1))
                 return;
 
             // 효과 빛: 체력(초록) / 스태미나(노랑) / 수리·강화(주황)

@@ -36,7 +36,7 @@ namespace Combat
             public float chargeTime;
             public float minChargeFraction;
             public Color effectColor;
-            public float blastRadius;
+            public float blastRadius;    // Throw: 폭발 반경 / Hitscan: 0보다 크면 맞은 자리 주변 적도 피해(BlastSplash)를 입는다
             public float gasDuration;
             public float gasTickInterval;
             public int gasTickDamage;
@@ -706,106 +706,107 @@ namespace Combat
             {
                 ItemIds.Ak47, new WeaponStats
                 {
-                    behavior = WeaponBehavior.Hitscan, damage = 15, range = 40f, cooldown = 0.15f,
+                    behavior = WeaponBehavior.Hitscan, damage = 22, range = 40f, cooldown = 0.15f,
                     effectColor = new Color(1f, 0.9f, 0.3f),
                 }
             },
             {
                 ItemIds.PlatinumSniperRifle, new WeaponStats
                 {
-                    behavior = WeaponBehavior.Hitscan, damage = 40, range = 80f, cooldown = 2.0f,
+                    behavior = WeaponBehavior.Hitscan, damage = 170, range = 80f, cooldown = 1.6f,
                     effectColor = new Color(0.4f, 0.85f, 1f),
                 }
             },
             {
                 ItemIds.Flamethrower, new WeaponStats
                 {
-                    behavior = WeaponBehavior.ContinuousCone, damage = 6, range = 6f, cooldown = 0.15f,
+                    behavior = WeaponBehavior.ContinuousCone, damage = 11, range = 6f, cooldown = 0.15f,
                     coneAngle = 50f, effectColor = new Color(1f, 0.5f, 0.15f),
                 }
             },
             {
                 ItemIds.HuntingBow, new WeaponStats
                 {
-                    behavior = WeaponBehavior.ChargeAndRelease, damage = 20, range = 30f,
+                    behavior = WeaponBehavior.ChargeAndRelease, damage = 38, range = 30f,
                     chargeTime = 1.0f, minChargeFraction = 0.2f, effectColor = new Color(0.55f, 0.4f, 0.2f),
                 }
             },
             {
                 ItemIds.Machete, new WeaponStats
                 {
-                    behavior = WeaponBehavior.MeleeArc, damage = 25, range = 1.6f, cooldown = 0.4f,
+                    behavior = WeaponBehavior.MeleeArc, damage = 30, range = 1.6f, cooldown = 0.4f,
                     coneAngle = 120f, effectColor = Color.white,
                 }
             },
             {
                 ItemIds.WoodSpear, new WeaponStats
                 {
-                    behavior = WeaponBehavior.MeleeArc, damage = 15, range = 2.0f, cooldown = 0.5f,
-                    coneAngle = 100f, effectColor = new Color(0.6f, 0.5f, 0.3f),
+                    // 찌르기: 앞쪽만 좁게 맞는다. 나무와 돌만으로 만드는 첫 무기라 가장 약하다 (맨손보다 조금 나은 정도)
+                    behavior = WeaponBehavior.MeleeArc, damage = 11, range = 1.5f, cooldown = 0.65f,
+                    coneAngle = 50f, effectColor = new Color(0.6f, 0.5f, 0.3f),
                 }
             },
             {
                 ItemIds.FlameMachete, new WeaponStats
                 {
-                    behavior = WeaponBehavior.MeleeArc, damage = 32, range = 1.6f, cooldown = 0.35f,
+                    behavior = WeaponBehavior.MeleeArc, damage = 44, range = 1.6f, cooldown = 0.35f,
                     coneAngle = 120f, effectColor = new Color(1f, 0.45f, 0.1f),
                 }
             },
             {
                 ItemIds.VibrationBlade, new WeaponStats
                 {
-                    behavior = WeaponBehavior.MeleeArc, damage = 38, range = 1.7f, cooldown = 0.3f,
+                    behavior = WeaponBehavior.MeleeArc, damage = 58, range = 1.8f, cooldown = 0.3f,
                     coneAngle = 120f, effectColor = new Color(0.6f, 0.85f, 1f),
                 }
             },
             {
                 ItemIds.Pistol, new WeaponStats
                 {
-                    behavior = WeaponBehavior.Hitscan, damage = 10, range = 22f, cooldown = 0.22f,
+                    behavior = WeaponBehavior.Hitscan, damage = 15, range = 22f, cooldown = 0.22f,
                     effectColor = new Color(1f, 0.95f, 0.6f),
                 }
             },
             {
                 ItemIds.ChemicalSprayer, new WeaponStats
                 {
-                    behavior = WeaponBehavior.ContinuousCone, damage = 4, range = 5f, cooldown = 0.15f,
+                    behavior = WeaponBehavior.ContinuousCone, damage = 9, range = 5f, cooldown = 0.15f,
                     coneAngle = 45f, effectColor = new Color(0.45f, 0.85f, 0.3f),
                 }
             },
             {
                 ItemIds.ShredderDrillLauncher, new WeaponStats
                 {
-                    behavior = WeaponBehavior.Hitscan, damage = 35, range = 35f, cooldown = 0.6f,
+                    behavior = WeaponBehavior.Hitscan, damage = 85, range = 35f, cooldown = 0.6f, pierce = true,   // 드릴탄이 줄 선 적을 꿰뚫는다
                     effectColor = new Color(0.6f, 0.5f, 0.3f),
                 }
             },
             {
                 ItemIds.IronFieldCannon, new WeaponStats
                 {
-                    behavior = WeaponBehavior.Hitscan, damage = 60, range = 45f, cooldown = 1.8f,
+                    behavior = WeaponBehavior.Hitscan, damage = 170, range = 45f, cooldown = 1.8f, blastRadius = 3.5f,   // 포탄: 맞은 자리 주변까지 터진다
                     effectColor = new Color(0.4f, 0.4f, 0.42f),
                 }
             },
             {
                 ItemIds.PlatinumRailCannon, new WeaponStats
                 {
-                    behavior = WeaponBehavior.Hitscan, damage = 90, range = 90f, cooldown = 2.5f,
+                    behavior = WeaponBehavior.Hitscan, damage = 340, range = 90f, cooldown = 2.2f, pierce = true,   // 가장 만들기 어려운 무기: 일직선 전부 관통
                     effectColor = new Color(0.55f, 0.85f, 1f),
                 }
             },
             {
                 ItemIds.ChemicalGasGrenade, new WeaponStats
                 {
-                    behavior = WeaponBehavior.Throw, damage = 25, range = 20f, cooldown = 1.5f,
-                    blastRadius = 3f, gasDuration = 4f, gasTickInterval = 1f, gasTickDamage = 5,
+                    behavior = WeaponBehavior.Throw, damage = 40, range = 20f, cooldown = 1.5f,
+                    blastRadius = 3f, gasDuration = 4f, gasTickInterval = 1f, gasTickDamage = 10,
                     throwSpeed = 14f, effectColor = new Color(0.45f, 0.85f, 0.3f),
                 }
             },
             {
                 ItemIds.FragGrenade, new WeaponStats
                 {
-                    behavior = WeaponBehavior.Throw, damage = 35, range = 20f, cooldown = 1.2f,
+                    behavior = WeaponBehavior.Throw, damage = 65, range = 20f, cooldown = 1.2f,
                     blastRadius = 3f, gasDuration = 0f, gasTickInterval = 0f, gasTickDamage = 0,
                     throwSpeed = 14f, effectColor = new Color(0.55f, 0.5f, 0.45f),
                 }
@@ -833,7 +834,7 @@ namespace Combat
                 // 전투 도끼: 느리게 내려찍지만 앞의 적을 모두 벤다 (몰려올 때)
                 ItemIds.BattleAxe, new WeaponStats
                 {
-                    behavior = WeaponBehavior.MeleeArc, damage = 42, range = 2.0f, cooldown = 0.95f,
+                    behavior = WeaponBehavior.MeleeArc, damage = 55, range = 2.0f, cooldown = 0.9f,
                     coneAngle = 150f, effectColor = new Color(1f, 0.85f, 0.7f), cleave = true, swingAnim = "AtkChop",
                 }
             },
@@ -841,14 +842,14 @@ namespace Combat
                 // 돌도끼 / 철도끼: 나무를 빨리 베는 도구지만 급할 땐 무기로도 쓴다 (도구라 무기보다는 약하다, ToolStats 참고)
                 ItemIds.StoneAxe, new WeaponStats
                 {
-                    behavior = WeaponBehavior.MeleeArc, damage = 12, range = 1.6f, cooldown = 0.55f,
+                    behavior = WeaponBehavior.MeleeArc, damage = 12, range = 1.6f, cooldown = 0.65f,
                     coneAngle = 110f, effectColor = new Color(0.75f, 0.72f, 0.66f), swingAnim = "AtkChop",
                 }
             },
             {
                 ItemIds.IronAxe, new WeaponStats
                 {
-                    behavior = WeaponBehavior.MeleeArc, damage = 14, range = 1.7f, cooldown = 0.5f,
+                    behavior = WeaponBehavior.MeleeArc, damage = 18, range = 1.7f, cooldown = 0.5f,
                     coneAngle = 120f, effectColor = new Color(0.85f, 0.88f, 0.95f), swingAnim = "AtkChop",
                 }
             },
@@ -856,7 +857,7 @@ namespace Combat
                 // 산탄총: 가까이서 산탄 7발이 부채꼴로 퍼진다 (붙은 적에게 강하고 멀면 약하다)
                 ItemIds.Shotgun, new WeaponStats
                 {
-                    behavior = WeaponBehavior.Hitscan, damage = 9, range = 15f, cooldown = 0.85f,
+                    behavior = WeaponBehavior.Hitscan, damage = 12, range = 15f, cooldown = 0.85f,
                     pellets = 7, spreadAngle = 24f, effectColor = new Color(1f, 0.8f, 0.45f),
                 }
             },
@@ -864,7 +865,7 @@ namespace Combat
                 // 석궁: 줄 서서 오는 적을 한 번에 꿰뚫는다
                 ItemIds.Crossbow, new WeaponStats
                 {
-                    behavior = WeaponBehavior.Hitscan, damage = 28, range = 38f, cooldown = 1.1f,
+                    behavior = WeaponBehavior.Hitscan, damage = 50, range = 38f, cooldown = 1.1f,
                     pierce = true, effectColor = new Color(0.75f, 0.6f, 0.4f),
                 }
             },
@@ -890,7 +891,7 @@ namespace Combat
 
         // ───── 도구로 때리기 ─────
         // 곡괭이·드릴·호미·펌프 같은 도구도 손에 든 채로 휘둘러 때릴 수 있다.
-        // 세기: 맨손(8, 0.5초 → 초당 16) < 도구(10~14, 0.55초 → 초당 18~25) < 가장 약한 무기(나무 창 초당 30).
+        // 세기(초당): 맨손 16 ≈ 나무 도구 15 < 나무창·돌도끼 17~18, 좋은 도구 ~22 < 구리 단검 46 < 철 무기 75 < 금/기름이 드는 무기 100~190.
         // 적을 맞혔을 때만 도구 내구도가 1 닳는다 (근접 무기와 같은 규칙).
         private static readonly Dictionary<string, int> ToolHitDamage = new Dictionary<string, int>
         {
@@ -921,7 +922,7 @@ namespace Combat
             }
             stats = new WeaponStats
             {
-                behavior = WeaponBehavior.MeleeArc, damage = damage, range = 1.6f, cooldown = 0.55f,
+                behavior = WeaponBehavior.MeleeArc, damage = damage, range = 1.5f, cooldown = 0.65f,
                 coneAngle = 110f, effectColor = new Color(0.8f, 0.76f, 0.7f), swingAnim = PickaxeChopTrigger,
             };
             return true;
@@ -1176,7 +1177,7 @@ namespace Combat
                                 FireGrenade(stats, aimTarget);
                                 PlayAttackAnim("AtkThrow");
                                 StartAttackRecovery(stats.cooldown);
-                                _inventory.RemoveItem(selected, 1);   // 1회용: 던지는 즉시 1개 소모
+                                _inventory.ConsumeHeld(selected, 1);   // 1회용: 던지는 즉시 1개 소모
                             }
                         }
                     }
@@ -1190,7 +1191,7 @@ namespace Combat
                             PlayAttackAnim("AtkThrow");
                             StartAttackRecovery(stats.cooldown);
                             // 1회용 소모품: 던지는 즉시 인벤토리에서 1개 소모되어 사라진다.
-                            _inventory.RemoveItem(selected, 1);
+                            _inventory.ConsumeHeld(selected, 1);
                         }
                     }
                     break;
@@ -2445,6 +2446,7 @@ namespace Combat
                 }
 
                 SpawnBulletHit(hit.point, hit.normal);
+                if (stats.blastRadius > 0f) BlastSplash(hit.point, stats.blastRadius, damage, target);
             }
             else
             {
@@ -2454,9 +2456,26 @@ namespace Combat
             SpawnTracer(muzzle, endPoint, stats.effectColor);
         }
 
-        /// <summary>
-        /// 마체테: 전방 부채꼴 안에서 가장 가까운 적 최대 1명에게만 피해를 준다.
-        /// </summary>
+        private const float BlastSplashScale = 0.6f;
+
+        /// <summary>포탄: 맞은 자리 주변의 다른 적에게도 피해의 60%를 준다 (직접 맞은 적은 제외).</summary>
+        private void BlastSplash(Vector3 center, float radius, int damage, Damageable direct)
+        {
+            int splash = Mathf.Max(1, Mathf.RoundToInt(damage * BlastSplashScale));
+            var done = new HashSet<Damageable>();
+            if (direct != null) done.Add(direct);
+            bool any = false;
+            foreach (Collider col in Physics.OverlapSphere(center, radius, hitMask, QueryTriggerInteraction.Ignore))
+            {
+                if (col.transform.IsChildOf(transform)) continue;
+                Damageable d = col.GetComponentInParent<Damageable>();
+                if (d == null || !done.Add(d)) continue;
+                d.TakeDamage(splash, col.bounds.ClosestPoint(center));
+                any = true;
+            }
+            if (any && direct == null) WearOnHit();   // 땅에 쐈어도 폭발에 맞은 적이 있으면 닳는다
+        }
+
         /// <summary>근접 히트스톱 시간: 무거운(피해가 큰) 무기일수록 길게 (0.05~0.11초).</summary>
         private static float MeleeHitStop(WeaponStats stats) => Mathf.Lerp(0.05f, 0.11f, Mathf.Clamp01(stats.damage / 45f));
 

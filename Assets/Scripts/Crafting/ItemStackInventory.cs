@@ -196,7 +196,8 @@ namespace CraftingSystem
             return total;
         }
 
-        public bool RemoveItem(ItemData item, int amount)
+        /// <summary>preferred: 이 칸에서 먼저 뺀다 (화면에서 누른 칸). 모자라거나 null이면 앞 칸부터 차례로 뺀다.</summary>
+        public bool RemoveItem(ItemData item, int amount, InventorySlot preferred = null)
         {
             if (item == null || amount <= 0)
                 return false;
@@ -205,6 +206,16 @@ namespace CraftingSystem
                 return false;
 
             int remaining = amount;
+            if (preferred != null && !preferred.IsEmpty && slots.Contains(preferred) && ItemMatching.IsSameItem(preferred.item, item))
+            {
+                int take = Mathf.Min(preferred.count, remaining);
+                preferred.count -= take;
+                remaining -= take;
+
+                if (preferred.count <= 0)
+                    preferred.Clear();
+            }
+
             for (int i = 0; i < slots.Count && remaining > 0; i++)
             {
                 InventorySlot slot = slots[i];
@@ -257,14 +268,15 @@ namespace CraftingSystem
 
         /// <summary>
         /// 남은 내구도가 currentDurability인 도구/무기 한 개를 뺀다 (같은 도구가 여러 개 있을 때 "그" 도구를 정확히 꺼내려고).
-        /// 못 찾으면 false.
+        /// preferred: 내구도까지 똑같은 도구가 여러 칸에 있으면 이 칸(화면에서 누른 칸)의 것을 뺀다. 못 찾으면 false.
         /// </summary>
-        public bool RemoveDurable(ItemData item, int currentDurability)
+        public bool RemoveDurable(ItemData item, int currentDurability, InventorySlot preferred = null)
         {
             if (item == null) return false;
-            for (int i = 0; i < slots.Count; i++)
+            int preferredIndex = preferred != null ? slots.IndexOf(preferred) : -1;
+            for (int n = preferredIndex >= 0 ? -1 : 0; n < slots.Count; n++)
             {
-                InventorySlot s = slots[i];
+                InventorySlot s = slots[n < 0 ? preferredIndex : n];
                 if (s.IsEmpty || !ItemMatching.IsSameItem(s.item, item) || s.CurrentDurability != currentDurability)
                     continue;
 

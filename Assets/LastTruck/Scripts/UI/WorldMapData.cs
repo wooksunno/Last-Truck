@@ -20,9 +20,12 @@ namespace LastTruck
 
         public const float RevealRadius = 42f;     // 지나갈 때 밝혀지는 반경 (m)
         private const float CellSize = 4f;         // 탐색 칸 크기 (m)
-        private static readonly Color32 FogColor = new Color32(18, 21, 30, 255);
+        // 안 가 본 곳을 덮는 어둠. 완전히 가리지 않아서 처음부터 탐사할 수 있는 곳의 윤곽은 보이고, 가 보면 밝아진다.
+        // 갈 수 없는 곳은 바탕 그림이 검은색이라, 이 어둠도 순수한 검은색이어야 가 본 자리만 얼룩져 보이지 않는다.
+        private const byte FogAlpha = 178;
+        private static readonly Color32 FogColor = new Color32(0, 0, 0, FogAlpha);
 
-        private static Texture2D _map;
+        private static Texture2D _map, _mask;
         private static bool _mapTried;
         private static Texture2D _fog;
         private static Color32[] _fogPixels;
@@ -37,7 +40,7 @@ namespace LastTruck
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics()
         {
-            _explored = null; _fogPixels = null; _fog = null; _map = null; _mapTried = false;
+            _explored = null; _fogPixels = null; _fog = null; _map = null; _mask = null; _mapTried = false;
             _depth.Clear(); Version = 0; _exploredCells = 0;
         }
 
@@ -45,13 +48,20 @@ namespace LastTruck
         {
             get
             {
-                if (_map == null && !_mapTried)
-                {
-                    _mapTried = true;
-                    _map = Resources.Load<Texture2D>("UI/WorldMap/WorldMap");
-                }
+                LoadTextures();
                 return _map;
             }
+        }
+
+        /// <summary>갈 수 있는 곳 = 불투명한 흰색, 못 가는 곳 = 투명.</summary>
+        public static Texture2D MaskTexture { get { LoadTextures(); return _mask; } }
+
+        private static void LoadTextures()
+        {
+            if (_mapTried) return;
+            _mapTried = true;
+            _map = Resources.Load<Texture2D>("UI/WorldMap/WorldMap");
+            _mask = Resources.Load<Texture2D>("UI/WorldMap/WorldMapMask");
         }
 
         public static Texture2D FogTexture { get { Ensure(); return _fog; } }
@@ -107,7 +117,7 @@ namespace LastTruck
                     if (_explored[i] < 128 && v >= 128) _exploredCells++;
                     _explored[i] = v;
                     Color32 c = FogColor;
-                    c.a = (byte)(255 - v);
+                    c.a = (byte)(FogAlpha * (255 - v) / 255);
                     _fogPixels[i] = c;
                     changed = true;
                 }
@@ -207,14 +217,17 @@ namespace LastTruck
             new Place { name = "시작 지역", pos = new Vector2(10f, 15f), big = true },
             new Place { name = "서쪽 숲", pos = new Vector2(-347f, 33f), big = true },
             new Place { name = "지하 동굴", pos = new Vector2(265f, -150f), big = true },
-            new Place { name = "숲 광산 초원", pos = new Vector2(-238f, 330f), big = true },
+            new Place { name = "숲 광산 초원", pos = new Vector2(-356f, 372f), big = true },
             new Place { name = "사막", pos = new Vector2(-330f, 820f), big = true },
             new Place { name = "채석장", pos = new Vector2(160f, 880f), big = true },
-            new Place { name = "폐허 도시", pos = new Vector2(1096f, -7f), big = true },
+            new Place { name = "폐허 도시", pos = new Vector2(958f, -7f), big = true },
             new Place { name = "푸른 초원", pos = new Vector2(20f, 212f), big = true },
             new Place { name = "바위 고원", pos = new Vector2(407f, 202f), big = true },
             new Place { name = "안개 늪", pos = new Vector2(512f, -132f), big = true },
         };
+
+        /// <summary>큰 지역 이름들 (지도 굽기에서 갈 수 있는 땅을 찾는 시작점으로도 쓴다).</summary>
+        public static IReadOnlyList<Place> BigPlaces => FixedPlaces;
 
         private static List<Place> _places;
 

@@ -42,5 +42,7 @@ namespace LastTruck.Networking
         Interact,
         TruckBrake,
         Jump,
+        /// <summary>공격 후딜/경직 등으로 이동이 잠겼다 (방향키를 뗀 것과 구분: 공중에서는 날아가던 속도를 유지한다).</summary>
+        MoveLocked,
     }
 }

@@ -411,6 +411,9 @@ namespace CraftingSystem
 
         public bool RemoveItem(ItemData item, int amount) => inventory.RemoveItem(item, amount);
 
+        /// <summary>손에 든 아이템을 쓴다: 같은 아이템이 여러 칸에 있어도 손에 든 칸에서 먼저 뺀다 (모자란 만큼만 다른 칸에서).</summary>
+        public bool ConsumeHeld(ItemData item, int amount) => inventory.RemoveItem(item, amount, SelectedSlot);
+
         public bool TryCraft(RecipeData recipe) => TryCraft(recipe, null);
 
         /// <summary>ability: 재료 할인(요리사 등)을 적용할 사람 (null이면 레시피 수량 그대로).</summary>

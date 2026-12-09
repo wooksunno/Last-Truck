@@ -5,7 +5,7 @@
 .mm-shadow { position: absolute; left: 4px; top: 8px; right: -4px; bottom: -4px; border-radius: 50%; background-color: rgba(0, 0, 0, 0.35); }
 .mm-map {
     overflow: hidden;
-    background-color: rgb(58, 66, 84);   /* 지도 밖(맵 끝 너머)만 보이는 색 */
+    background-color: rgb(0, 0, 0);   /* 지도 밖: 못 가는 곳과 같은 검은색 */
     border-width: 2px; border-color: rgba(40, 32, 20, 0.6);
 }
 .mm-range  { position: absolute; border-width: 1px; border-color: rgba(255, 244, 220, 0.35); }

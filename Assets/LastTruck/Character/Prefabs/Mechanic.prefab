@@ -1085,8 +1085,8 @@ MonoBehaviour:
   jumpRiseGravity: 2.6
   jumpFallGravity: 3.6
   jumpStateName: Jumping Up
-  swimEnterDepth: 0.95
-  swimExitDepth: 0.72
+  swimEnterDepth: 0.6
+  swimExitDepth: 0.42
   swimFloatDepth: 1
   swimFloatDepthMoving: 0.9
   swimSpeedMultiplier: 0.62

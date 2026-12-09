@@ -7,7 +7,7 @@ namespace LastTruck
 {
     /// <summary>
     /// M 키로 여는 전체 지도 (UI Toolkit, 오버레이 패널).
-    ///  - 가 본 곳만 그림이 보이고, 안 가 본 곳은 어둡게 비어 있다 (WorldMapData 탐색 기록).
+    ///  - 처음부터 탐사할 수 있는 곳의 윤곽이 어둡게 보이고(못 가는 곳은 검은색), 가 본 곳은 밝아진다 (WorldMapData 탐색 기록).
     ///  - 오른쪽 패널: 지도에 표시할 것 고르기(미니맵과 같은 설정 MinimapFilter) + 범례.
     ///  - 동굴 천장·땅 아래에 묻힌 자원은 테두리 마름모 + ▼ 표시로 "지하"임을 알려 준다 (마우스를 올리면 깊이).
     ///  - 드래그로 이동, 휠로 확대/축소, M/Esc로 닫기. 여는 동안 캐릭터는 멈추고 커서가 풀린다 (설정 창과 같은 방식).
@@ -139,6 +139,7 @@ namespace LastTruck
             if (move == null) return;
             if (!open && GameUIController.Instance != null && GameUIController.Instance.IsOwnPopupOpen) return;
             move.IsUIOpen = open;
+            if (!open) move.LockCursorAfterMap();
         }
 
         private void OnDisable() { if (_open) Close(); }
@@ -195,7 +196,7 @@ namespace LastTruck
             _viewport = new VisualElement();
             _viewport.style.flexGrow = 1;
             _viewport.style.overflow = Overflow.Hidden;
-            _viewport.style.backgroundColor = new Color(0.07f, 0.08f, 0.12f, 1f);
+            _viewport.style.backgroundColor = Color.black;   // 지도 밖도 못 가는 곳과 같은 검은색
             Round(_viewport, 18f);
             Border(_viewport, 3f, new Color(0.84f, 0.75f, 0.55f, 0.85f));
             body.Add(_viewport);
@@ -378,7 +379,7 @@ namespace LastTruck
             side.Add(LegendRow(Dot(MateColor, 14f), "동료 (빨강: 쓰러짐)"));
             side.Add(LegendRow(new Glyph(MinimapFilter.Categories[2].color, false), "자원 (땅 위)"));
             side.Add(LegendRow(new Glyph(MinimapFilter.Categories[2].color, true), "지하 · 동굴 속 자원\n마우스를 올리면 깊이가 보여요"));
-            side.Add(LegendRow(FogSwatch(), "아직 안 가 본 곳\n가 보면 지도가 밝혀져요"));
+            side.Add(LegendRow(FogSwatch(), "아직 안 가 본 곳\n가 보면 밝아져요"));
 
             _undergroundSummary = MakeLabel("", 15, new Color(0.75f, 0.88f, 1f));
             _undergroundSummary.style.whiteSpace = WhiteSpace.Normal;
@@ -607,7 +608,9 @@ namespace LastTruck
                 var p = (WorldMapData.Place)l.userData;
                 Vector2 c = WorldToContent(p.pos);
                 bool seen = WorldMapData.IsExplored(new Vector3(p.pos.x, 0f, p.pos.y));
-                l.style.display = seen && (p.big || _ppm >= 1.4f) ? DisplayStyle.Flex : DisplayStyle.None;
+                // 큰 지역 이름은 처음부터 흐리게 보이고, 작은 곳은 가 봐야 보인다
+                l.style.display = (p.big || (seen && _ppm >= 1.4f)) ? DisplayStyle.Flex : DisplayStyle.None;
+                l.style.opacity = seen ? 1f : 0.5f;
                 l.style.left = c.x;
                 l.style.top = c.y;
                 l.style.translate = new Translate(Length.Percent(-50), Length.Percent(-50));

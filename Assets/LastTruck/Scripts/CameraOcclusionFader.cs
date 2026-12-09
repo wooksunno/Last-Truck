@@ -31,6 +31,7 @@ namespace LastTruck
         {
             "Cave_Tube", "Cave_Wall", "Cave_Floor", "Cave_Ceiling", "Cave_Entrance", "Cave_Arch", "Cave_Ground",
             "Cliff", "Mountain", "PP_Ground", "Meadow", "PP_Lake", "Riverbed", "Plateau", "Terrain", "Floor", "Tile", "Shell_",
+            "Cave", "Quarry", "Stone_Ground", "Stone_Plain", "Rock_Veins", "Stalag", "Stalac",
         };
 
         [Header("투명도")]
@@ -111,6 +112,9 @@ namespace LastTruck
             Apply();
         }
 
+        /// <summary>이 높이보다 아래(채석장·지하 동굴)에서는 벽을 투명하게 하지 않는다. 카메라는 CaveCameraGuard가 벽 안쪽에 둔다.</summary>
+        private const float UndergroundY = -2.5f;
+
         private CameraTargetSmoother _smoother;
         private float _nextFindSmoother;
 
@@ -123,7 +127,7 @@ namespace LastTruck
                 _smoother = FindFirstObjectByType<CameraTargetSmoother>();
             }
             Transform follow = _smoother != null && _smoother.RealTarget != null ? _smoother.RealTarget : _target;
-            return follow != null && CameraZone.BlocksFadeAt(follow.position);
+            return follow != null && (follow.position.y < UndergroundY || CameraZone.BlocksFadeAt(follow.position));
         }
 
         private void MarkAllNotBlocking()

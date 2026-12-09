@@ -43,12 +43,14 @@ namespace LastTruck.Networking
         [SerializeField] private string jumpStateName = "Jumping Up";
 
         [Header("가속감")]
-        [Tooltip("최고 속도까지 붙는 가속도 (m/s²). 45면 달리기 속도(6)까지 약 0.13초.")]
-        [SerializeField] private float moveAcceleration = 45f;
-        [Tooltip("키를 뗐을 때 멈추는 감속도 (m/s²). 55면 약 0.11초, 0.3m 미끄러지며 선다.")]
-        [SerializeField] private float moveDeceleration = 55f;
+        [Tooltip("최고 속도까지 붙는 가속도 (m/s²). 38이면 달리기 속도(6)까지 약 0.16초.")]
+        [SerializeField] private float moveAcceleration = 38f;
+        [Tooltip("키를 뗐을 때 멈추는 감속도 (m/s²). 36이면 약 0.17초, 0.5m 미끄러지며 선다.")]
+        [SerializeField] private float moveDeceleration = 36f;
         [Tooltip("반대쪽으로 꺾을 때 감속도 (m/s²). 크면 방향 전환이 빠릿하다.")]
-        [SerializeField] private float moveTurnDeceleration = 95f;
+        [SerializeField] private float moveTurnDeceleration = 70f;
+        [Tooltip("달리면서 방향을 틀 때 진행 방향이 도는 빠르기 (도/초). 속도를 잃지 않고 둥글게 돈다. 600이면 90도에 0.15초.")]
+        [SerializeField] private float moveTurnRate = 600f;
         [Tooltip("몸이 이동 방향으로 도는 빠르기 (Slerp 배율/초). 12면 90도에 약 0.15초.")]
         [SerializeField] private float turnSpeed = 12f;
 
@@ -70,10 +72,10 @@ namespace LastTruck.Networking
         [Networked] private int JumpCount { get; set; }
 
         [Header("물 / 수영")]
-        [Tooltip("발이 물 표면 아래로 이만큼(m) 넘게 잠기면 수영을 시작한다 (캐릭터 키 약 1.4m, 가슴 높이).")]
-        [SerializeField] private float swimEnterDepth = 0.95f;
+        [Tooltip("발이 물 표면 아래로 이만큼(m) 넘게 잠기면 수영을 시작한다 (캐릭터 키 약 1.4m, 허리 높이. 연못 대부분이 1m도 안 돼서 더 높이면 수영을 못 한다).")]
+        [SerializeField] private float swimEnterDepth = 0.6f;
         [Tooltip("수영 중 발이 이만큼(m)보다 덜 잠기면(바닥이 얕아지면) 다시 걷는다.")]
-        [SerializeField] private float swimExitDepth = 0.72f;
+        [SerializeField] private float swimExitDepth = 0.42f;
         [Tooltip("제자리 헤엄칠 때 발이 물 표면 아래 있을 높이 (m). 클수록 몸이 깊이 잠긴다.")]
         [SerializeField] private float swimFloatDepth = 1.0f;
         [Tooltip("앞으로 헤엄칠 때(몸이 눕는다) 발 기준 높이 (m).")]
@@ -323,7 +325,7 @@ namespace LastTruck.Networking
             SetSeatedCollision(false);
 
             // 물: 발이 물 표면 아래 얼마나 잠겼나. 깊으면 수영 (호스트와 내 컴퓨터가 같은 위치로 같은 값을 계산한다).
-            // 들어갈 때(0.95m)와 나올 때(0.72m) 기준을 달리 해서 물가에서 수영/걷기가 깜빡이지 않게 한다.
+            // 들어갈 때(0.6m)와 나올 때(0.42m) 기준을 달리 해서 물가에서 수영/걷기가 깜빡이지 않게 한다.
             float waterDepth = WaterSurfaces.Depth(transform.position, out float waterSurfaceY);
             IsSwimming = IsSwimming ? waterDepth > swimExitDepth : waterDepth > swimEnterDepth;
 
@@ -359,7 +361,13 @@ namespace LastTruck.Networking
             bool reversing = moveVel.sqrMagnitude > 1f && targetVel.sqrMagnitude > 0.01f && Vector3.Dot(moveVel, targetVel) < 0f;
             float rate = (reversing ? moveTurnDeceleration : speedingUp ? moveAcceleration : moveDeceleration) * Runner.DeltaTime;
             if (IsSwimming) rate *= swimAccelScale;   // 물의 저항: 천천히 붙고 멈출 때 살짝 미끄러진다
-            moveVel = Vector3.MoveTowards(moveVel, targetVel, rate);
+            // 달리면서 옆으로 틀 때: 예전에는 속도 벡터를 직선으로 옮겨서 90도 꺾을 때마다 속도가 6 → 4.3으로 덜컥 떨어졌다.
+            // 속도는 유지한 채 진행 방향만 둥글게 돌린다. (거의 반대로 꺾거나 헤엄칠 때는 예전 방식)
+            bool steering = !IsSwimming && moveVel.sqrMagnitude > 1f && targetVel.sqrMagnitude > 1f &&
+                            Vector3.Dot(moveVel.normalized, targetVel.normalized) > -0.4f;
+            moveVel = steering
+                ? Vector3.RotateTowards(moveVel, targetVel, moveTurnRate * Mathf.Deg2Rad * Runner.DeltaTime, rate)
+                : Vector3.MoveTowards(moveVel, targetVel, rate);
             MoveVel = moveVel;
             Vector3 velocity = _controller.Velocity;
             velocity.x = moveVel.x;
@@ -388,6 +396,7 @@ namespace LastTruck.Networking
             // 공중에서도 점프 속도보다 빠르게 올라가지 못하게 한다.
             // (isGrounded는 경사면에서 가끔 false가 되므로, 발 바로 밑에 바닥이 있는지도 같이 본다. 방금 점프했을 때는 건드리지 않는다.)
             bool justJumped = _lastJumpTick != 0 && Runner.Tick - _lastJumpTick < 12;
+            bool stickToGround = false;
             if (IsSwimming && !justJumped)
             {
                 // 수영: 중력 대신 물 표면 근처에 떠 있도록 위아래 속도를 맞춘다 (높은 데서 뛰어들면 잠깐 잠겼다가 떠오른다)
@@ -397,6 +406,7 @@ namespace LastTruck.Networking
             {
                 bool onGround = _controller.Grounded ||
                                 WaterSurfaces.RaycastSolid(transform.position + Vector3.up * 0.2f, Vector3.down, 0.45f, out _);
+                stickToGround = onGround && !justJumped && FlingVelocity.sqrMagnitude < 1f;
                 velocity.y = Mathf.Min(velocity.y, (onGround && !justJumped) ? 0f : jumpImpulse);
             }
             _controller.Velocity = velocity;
@@ -410,9 +420,11 @@ namespace LastTruck.Networking
                 _controller.Jump(swimJump);
                 _lastJumpTick = Runner.Tick;
                 JumpCount++;
+                stickToGround = false;
             }
 
             _controller.Move(direction);
+            if (stickToGround && !_controller.Grounded) StickToGround(moveVel.magnitude);
             UpdateFallRecovery();
 
             // 맞은 직후: 때린 쪽으로 빠르게 몸을 돌린다 (피격 동작이 "앞에서 맞는" 모양이라 방향을 맞춘다)
@@ -430,6 +442,20 @@ namespace LastTruck.Networking
             {
                 transform.rotation = Quaternion.LookRotation(face.normalized);
             }
+        }
+
+        /// <summary>
+        /// 내리막: 한 틱에 떨어지는 양(중력)보다 땅이 더 빨리 내려가면 몸이 떴다 닿았다 하며 덜컹거렸다.
+        /// 바로 밑에 땅이 이어져 있으면 그만큼 내려서 붙인다 (절벽 끝처럼 밑에 땅이 없으면 그대로 떨어진다).
+        /// </summary>
+        private void StickToGround(float speed)
+        {
+            if (_characterController == null || !_characterController.enabled) return;
+            float reach = Mathf.Min(0.3f, 0.06f + speed * Runner.DeltaTime * 1.2f);   // 약 50도 내리막까지
+            if (!WaterSurfaces.RaycastSolid(transform.position + Vector3.up * 0.2f, Vector3.down, 0.2f + reach + 0.1f, out _, ~0, _characterController))
+                return;
+            _characterController.Move(Vector3.down * reach);
+            if (_characterController.isGrounded) _controller.Grounded = true;
         }
 
         /// <summary>
@@ -560,9 +586,9 @@ namespace LastTruck.Networking
         }
 
         // ---- 몸 기울기 (보이기만 하는 연출, 모든 화면) ----
-        private Transform _leanBody;
-        private Quaternion _leanBase;
+        private CharacterVisualSmoother _visual;
         private bool _leanInit;
+        private Vector3 _leanVel;       // 부드럽게 한 속도 (네트워크 속도는 틱마다 계단처럼 바뀌어 그대로 미분하면 기울기가 떨린다)
         private Vector3 _leanPrevVel;
         private float _leanPrevYaw;
         private Vector2 _lean;   // x = 앞뒤(가속), y = 좌우(회전)
@@ -576,22 +602,19 @@ namespace LastTruck.Networking
             if (!_leanInit)
             {
                 _leanInit = true;
-                if (_animator != null && _animator.transform != transform)
-                {
-                    _leanBody = _animator.transform;
-                    _leanBase = _leanBody.localRotation;
-                }
+                if (_animator != null) _visual = CharacterVisualSmoother.For(gameObject, _animator.transform);
                 _leanPrevYaw = transform.eulerAngles.y;
             }
-            if (_leanBody == null || _controller == null) return;
+            if (_visual == null || _controller == null) return;
 
             float dt = Mathf.Max(Time.deltaTime, 0.0001f);
             bool seated = Object != null && Object.IsValid && NetworkTruck.IsSeated(Object.InputAuthority);
             Vector3 vel = _controller.Velocity; vel.y = 0f;
             if (seated) vel = Vector3.zero;
 
-            Vector3 accel = (vel - _leanPrevVel) / dt;
-            _leanPrevVel = vel;
+            _leanVel = Vector3.Lerp(_leanVel, vel, 1f - Mathf.Exp(-20f * dt));
+            Vector3 accel = (_leanVel - _leanPrevVel) / dt;
+            _leanPrevVel = _leanVel;
             float forwardAccel = Vector3.Dot(accel, transform.forward);
             float yaw = transform.eulerAngles.y;
             float yawRate = Mathf.DeltaAngle(_leanPrevYaw, yaw) / dt;
@@ -605,7 +628,9 @@ namespace LastTruck.Networking
             // 헤엄칠 때는 가속 기울기를 끈다 (몸 눕히기는 SwimPresenter가 한다)
             if (!seated && Object != null && Object.IsValid && IsSwimming) target = new Vector2(0f, target.y * 0.5f);
             _lean = Vector2.Lerp(_lean, target, 1f - Mathf.Exp(-10f * dt));
-            _leanBody.localRotation = _leanBase * Quaternion.Euler(_lean.x, 0f, _lean.y);
+            _visual.Lean = _lean;
+            _visual.Grounded = _controller.Grounded;
+            _visual.Rigid = seated;
         }
 
         public override void Render()

@@ -85,6 +85,7 @@ namespace LastTruck
         private WeatherKitHud _weatherKit;
         private AchievementHud _achievements;
         private NurseDownedHud _nurseDowned;   // 간호사: 기절한 동료 알림 카드
+        private DirectionHud _direction;
         private GameManager.GamePhase _lastPhase = (GameManager.GamePhase)(-1);
         private int _lastCycle = -1;
         private GameManager _lastGm;
@@ -228,6 +229,8 @@ namespace LastTruck
             _nurseDowned = new NurseDownedHud(_fontDef);       // 간호사 전용: 동료 기절 알림 (타이머 아래)
             _nurseDowned.Build(_hudRoot);
             BuildKeyHints(_hudRoot);
+            _direction = new DirectionHud(_fontDef);   // 트럭/동료 방향 표시
+            _direction.Build(_hudRoot);
 
             // 토스트 문서 (팝업 앞)
             VisualElement toastRoot = CreateDocument("Toast", overlaySettings, uss);
@@ -639,6 +642,7 @@ namespace LastTruck
             if (_achievements != null) _achievements.Tick();
             if (_nurseDowned != null) _nurseDowned.Tick();
             UpdateTruck();
+            UpdateDirection();
             UpdateToast();
             UpdateEnding();
         }
@@ -936,7 +940,14 @@ namespace LastTruck
             Vector2 p = RuntimePanelUtils.CameraTransformWorldToPanel(_hudRoot.panel, world, cam);
             float panelW = _hudRoot.layout.width > 1f ? _hudRoot.layout.width : Screen.width;
             float panelH = _hudRoot.layout.height > 1f ? _hudRoot.layout.height : Screen.height;
-            // 트럭이 화면 밖으로 나가도 막대는 화면 가장자리에 남아서 어느 쪽에 있는지 알려 준다
+            // 트럭이 화면 밖으로 나가면 막대 대신 방향 표시(DirectionHud)가 어느 쪽인지 알려 준다 (타고 있을 때는 막대를 남긴다)
+            bool riding = _seatedPose != null && _seatedPose.IsSeated;
+            if (!riding && (viewport.x < 0f || viewport.x > 1f || viewport.y < 0f || viewport.y > 1f)
+                && _stats != null && (_stats.transform.position - _truck.transform.position).sqrMagnitude > 14f * 14f)
+            {
+                _truckOverhead.style.display = DisplayStyle.None;
+                return;
+            }
             _truckOverhead.style.display = DisplayStyle.Flex;
             _truckOverhead.style.left = Mathf.Clamp(p.x - 75f, 8f, panelW - 158f);
             _truckOverhead.style.top = Mathf.Clamp(p.y - lift, 8f, panelH - 40f);
@@ -952,6 +963,15 @@ namespace LastTruck
                 : Color.Lerp(new Color(0.92f, 0.26f, 0.22f), new Color(0.95f, 0.78f, 0.22f), ratio * 2f);
             _truckOverFill.style.backgroundColor = c;
             _truckOverFill.style.opacity = ratio < 0.25f ? 0.65f + 0.35f * Mathf.Abs(Mathf.Sin(Time.unscaledTime * 4f)) : 1f;
+        }
+
+        /// <summary>트럭/동료가 있는 방향 (화면 밖이면 둘레에 화살촉 + 거리).</summary>
+        private void UpdateDirection()
+        {
+            if (_direction == null) return;
+            var local = LastTruck.Networking.NetworkPlayer.Local;
+            bool seated = (_seatedPose != null && _seatedPose.IsSeated) || (local != null && local.IsSeated);
+            _direction.Tick(_stats != null ? _stats.transform : null, _truck != null ? _truck.transform : null, _truckTop, seated);
         }
 
         private void UpdateToast()

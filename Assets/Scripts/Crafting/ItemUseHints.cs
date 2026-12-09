@@ -29,7 +29,7 @@ namespace CraftingSystem
                        + (sp < 0.999f ? " · 이동 -" + Mathf.RoundToInt((1f - sp) * 100f) + "%" : "");
             }
             if (id == ItemIds.EmergencyPatchBoard || id == ItemIds.WeldingKit || id == ItemIds.HighTensionRepairPack)
-                return "부서진 트럭 옆에서 E 꾹 · 트럭 수리";
+                return "부서진 트럭 옆에서 E 꾹 · 트럭 내구도 +" + Mathf.RoundToInt(TruckRepair.RepairAmountOf(id));
             if (TrapController.IsPlaceable(id)) return "E 꾹 · 발밑/앞에 설치";
             if (TruckFacilities.IsFacilityItem(item)) return "트럭 보관함에 있으면 가공 설비로 쓰여요";
 

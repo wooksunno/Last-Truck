@@ -951,7 +951,6 @@ public static partial class OpenWorldExpansionBuilder
         if (!PickSpot(Biome.Meadow, 18f, 22f, out float cx, out float cz)) return 0;
         int n = 0;
         _taken.Add(new Vector3(cx, cz, 18f));
-        if (PutOnGround("PP_Campfire_01", props, cx, cz, 2.6f, 0.05f, 0.2f, false) != null) n++;
         for (int k = 0; k < 3; k++)
         {
             float a = k * 2.1f + Rng(0f, 0.4f);

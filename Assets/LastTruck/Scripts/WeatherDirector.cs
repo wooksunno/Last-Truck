@@ -99,6 +99,19 @@ namespace LastTruck
             }
         }
 
+        /// <summary>지금 비가 내리는 세기 (0 ~ 1). 빗소리(RainAmbience)가 쓴다.</summary>
+        public static float RainAmount { get { return _instance != null ? _instance._rain : 0f; } }
+
+        /// <summary>내 캐릭터가 동굴 안에 있는 정도 (0 바깥 ~ 1 동굴 안).</summary>
+        public static float Shelter { get { return _instance != null && _instance._atmosphere != null && _instance._atmosphere.isActiveAndEnabled ? _instance._atmosphere.CaveFactor : 0f; } }
+
+        // ---------------------------------------------------------------- 보이는 정도 (패널티와 따로: 좀비 스폰 거리 등은 그대로 두고 화면만 덜 가린다)
+        private const float RainFogDay = 0.6f;       // 비·폭풍우 안개가 실제로 보이는 비율 (낮)
+        private const float RainFogNight = 0.16f;    // (밤: 원래 밤 안개가 짙어서 비 안개까지 겹치면 10m 앞도 안 보였다)
+        private const float CaveFogClear = 0.9f;     // 동굴 안에서 날씨 안개를 걷는 비율
+        private const float RainDropsDay = 4200f, RainDropsNight = 2400f;     // 초당 빗방울 수
+        private const float RainAlphaDay = 0.34f, RainAlphaNight = 0.2f;      // 빗줄기 진하기
+
         // ================================================================ 규칙
 
         /// <summary>회차/낮밤에 따른 날씨. 첫날(낮/밤)은 맑음 (아직 랜턴이 없고 첫 밤이 어렵다).</summary>
@@ -148,7 +161,7 @@ namespace LastTruck
             {
                 case WeatherKind.Fog: return "시야가 흐려요. 랜턴을 가방에 넣어 두면 걷혀요";
                 case WeatherKind.Rain: return "비가 내려요. 랜턴이 가방에 있으면 멀리 보여요";
-                case WeatherKind.Storm: return "시야가 아주 나빠요. 랜턴을 꼭 가방에 챙기세요";
+                case WeatherKind.Storm: return "비바람이 거세요. 랜턴을 가방에 챙기세요";
                 case WeatherKind.Snow: return "눈이 내려요. 발이 푹푹 빠지고 길이 미끄러워요";
                 default: return "";
             }
@@ -183,6 +196,7 @@ namespace LastTruck
         private WeatherKind _kind = WeatherKind.Clear;       // 지금 적용 중인 날씨 (키트로 고른 것 포함)
         private WeatherKind _autoKind = WeatherKind.Clear;   // 일차 규칙으로 정해진 날씨
         private float _fog, _rain, _snow;
+        private float _fogShow = 1f;   // 날씨 안개가 화면에 보이는 비율
         private int _lastCycle = -1;
         private bool _lastNight;
         private bool _announceReady;
@@ -251,7 +265,10 @@ namespace LastTruck
             }
             if (_atmosphere != null && !VisualsSuppressed)
             {
-                _atmosphere.WeatherFog = _fog;
+                bool raining = _kind == WeatherKind.Rain || _kind == WeatherKind.Storm;
+                float show = raining ? Mathf.Lerp(RainFogDay, RainFogNight, _atmosphere.NightFactor) : _kind == WeatherKind.Clear ? _fogShow : 1f;   // 갤 때는 그 비율 그대로 걷힌다
+                _fogShow = _fog <= 0.01f ? show : Mathf.MoveTowards(_fogShow, show, dt / 6f);
+                _atmosphere.WeatherFog = _fog * _fogShow * (1f - CaveFogClear * Shelter);
                 _atmosphere.LanternClear = CraftingSystem.HeldLantern.LitAmount;
             }
 
@@ -275,7 +292,7 @@ namespace LastTruck
             main.simulationSpace = ParticleSystemSimulationSpace.World;
             main.startLifetime = 0.85f;
             main.startSpeed = 0f;
-            main.startSize = 0.028f;
+            main.startSize = 0.02f;
             main.startColor = new Color(0.78f, 0.86f, 1f, 0.38f);
             main.maxParticles = 8000;
 
@@ -295,9 +312,9 @@ namespace LastTruck
 
             var renderer = _rainFx.GetComponent<ParticleSystemRenderer>();
             renderer.renderMode = ParticleSystemRenderMode.Stretch;
-            renderer.velocityScale = 0.022f;
+            renderer.velocityScale = 0.014f;
             renderer.lengthScale = 1f;
-            renderer.maxParticleSize = 0.01f;   // 카메라 바로 앞을 지나는 빗줄기가 굵은 막대처럼 보이지 않게 화면 비율로 상한을 둔다
+            renderer.maxParticleSize = 0.004f;   // 카메라 바로 앞을 지나는 빗줄기가 굵은 막대처럼 보이지 않게 화면 비율로 상한을 둔다
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             renderer.receiveShadows = false;
             Shader shader = Shader.Find("Sprites/Default");
@@ -312,7 +329,7 @@ namespace LastTruck
                 if (_rainFx != null && (_rainFx.isPlaying || _rainFx.particleCount > 0)) _rainFx.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
                 return;
             }
-            if (_rain <= 0.01f)
+            if (_rain <= 0.01f || Shelter > 0.5f)   // 동굴 안에는 비가 내리지 않는다
             {
                 if (_rainFx != null && _rainFx.isPlaying) _rainFx.Stop(true, ParticleSystemStopBehavior.StopEmitting);
                 return;
@@ -331,7 +348,10 @@ namespace LastTruck
             }
 
             var emission = _rainFx.emission;
-            emission.rateOverTime = 6000f * _rain;
+            float night = _atmosphere != null ? _atmosphere.NightFactor : 0f;
+            emission.rateOverTime = Mathf.Lerp(RainDropsDay, RainDropsNight, night) * _rain;
+            var main = _rainFx.main;
+            main.startColor = new Color(0.78f, 0.86f, 1f, Mathf.Lerp(RainAlphaDay, RainAlphaNight, night));
             if (!_rainFx.isPlaying) _rainFx.Play();
         }
     }

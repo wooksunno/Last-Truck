@@ -180,7 +180,28 @@ namespace LastTruck
                 body.velocity = Vector3.zero;
 #endif
             }
+            if (body != null) StartCoroutine(PinCorpse(body));
             Debug.Log("[PlayerStats] 기절했습니다 (싱글플레이: 살려줄 동료가 없어 게임 오버).");
+        }
+
+        /// <summary>
+        /// 쓰러진 몸이 좀비에게 밀려다니지 않게 한다: 공중이면 옆으로는 못 움직이게 한 채 떨어뜨리고, 땅에 닿으면 그 자리에 고정한다.
+        /// (물에 떠 있으면 바로 고정)
+        /// </summary>
+        private System.Collections.IEnumerator PinCorpse(Rigidbody body)
+        {
+            body.constraints = RigidbodyConstraints.FreezePositionX | RigidbodyConstraints.FreezePositionZ | RigidbodyConstraints.FreezeRotation;
+            var wait = new WaitForFixedUpdate();
+            float until = Time.time + 5f;
+            if (WaterSurfaces.Depth(transform.position, out _) <= 0.3f)
+            {
+                body.useGravity = true;
+                while (body != null && Time.time < until
+                       && !WaterSurfaces.RaycastSolid(transform.position + Vector3.up * 0.3f, Vector3.down, 0.4f, out _))
+                    yield return wait;
+            }
+            if (body == null) yield break;
+            body.isKinematic = true;
         }
 
         private static readonly int IsDeadHash = Animator.StringToHash("isDead");

@@ -5,7 +5,7 @@ using UnityEngine;
 namespace CraftingSystem
 {
     /// <summary>
-    /// 낚시. 낚싯대를 손에 들고(1/2/3/4 슬롯) 강·호수·바다를 바라보며 왼쪽 클릭하면 찌를 던진다.
+    /// 낚시. 낚싯대를 손에 들고(1/2/3/4 슬롯) 물가에서 왼쪽 클릭하면 카메라가 보는 쪽(없으면 주변) 물에 찌를 던진다.
     ///  1) 찌가 물에 떠서 기다린다 (몇 초).
     ///  2) 입질: 찌가 쑥 잠기고 낚싯대가 부르르 떨린다. 이때 왼쪽 클릭하면 미니게임 시작 (놓치면 다시 기다린다).
     ///  3) 미니게임(LastTruck.FishingMinigameView): 왼쪽 클릭을 누르고 있으면 초록 막대가 올라가고, 떼면 내려온다.
@@ -26,9 +26,9 @@ namespace CraftingSystem
 
         [Header("입질")]
         [SerializeField] private float minWaitSeconds = 3f;
-        [SerializeField] private float maxWaitSeconds = 9f;
+        [SerializeField] private float maxWaitSeconds = 7f;
         [Tooltip("입질이 온 뒤 클릭할 수 있는 시간(초).")]
-        [SerializeField] private float biteWindowSeconds = 1.1f;
+        [SerializeField] private float biteWindowSeconds = 2f;
 
         [Header("대물")]
         [Range(0f, 1f)] [SerializeField] private float bigFishChance = 0.15f;
@@ -70,7 +70,7 @@ namespace CraftingSystem
         private bool WaterAt(Vector3 xz, float refY, out Vector3 point)
         {
             point = default;
-            RaycastHit[] hits = Physics.RaycastAll(new Vector3(xz.x, refY + 15f, xz.z), Vector3.down, 45f, ~0, QueryTriggerInteraction.Collide);
+            RaycastHit[] hits = Physics.RaycastAll(new Vector3(xz.x, refY + 2.5f, xz.z), Vector3.down, 30f, ~0, QueryTriggerInteraction.Collide);   // 낮은 데서 쏜다: 동굴 천장·나뭇가지가 물을 가린 것으로 보지 않게
             float solid = float.MaxValue, water = float.MaxValue;
             Vector3 waterPoint = default;
             foreach (RaycastHit h in hits)
@@ -93,10 +93,27 @@ namespace CraftingSystem
         private bool FindCastPoint(out Vector3 point)
         {
             ScanWater();
-            Vector3 fwd = transform.forward; fwd.y = 0f; fwd.Normalize();
-            for (float d = minCastDistance; d <= maxCastDistance; d += 0.5f)
-                if (WaterAt(transform.position + fwd * d, transform.position.y, out point)) return true;
+            // 카메라가 보는 쪽 → 몸이 향한 쪽 순서로, 가운데부터 좌우로 넓혀 가며 물을 찾는다.
+            // (캐릭터는 걷던 방향을 보고 있어서, 몸 방향만 보면 물을 보고 클릭해도 못 던지는 일이 많았다)
+            if (_camera == null) _camera = Camera.main;
+            if (_camera != null && FindAlong(_camera.transform.forward, out point)) return true;
+            return FindAlong(transform.forward, out point);
+        }
+
+        private static readonly float[] CastAngles = { 0f, 15f, -15f, 30f, -30f, 50f, -50f, 70f, -70f };
+
+        private bool FindAlong(Vector3 forward, out Vector3 point)
+        {
             point = default;
+            forward.y = 0f;
+            if (forward.sqrMagnitude < 0.001f) return false;
+            forward.Normalize();
+            foreach (float angle in CastAngles)
+            {
+                Vector3 dir = Quaternion.Euler(0f, angle, 0f) * forward;
+                for (float d = minCastDistance; d <= maxCastDistance; d += 0.5f)
+                    if (WaterAt(transform.position + dir * d, transform.position.y, out point)) return true;
+            }
             return false;
         }
 
@@ -203,16 +220,24 @@ namespace CraftingSystem
         {
             if (!FindCastPoint(out Vector3 target))
             {
-                LastTruck.HudToast.Show("물(강·호수·바다)을 바라보고 던져 주세요");
+                LastTruck.HudToast.Show("물이 너무 멀어요. 강·호수·바다 가까이에서 물 쪽을 보고 던져 주세요");
                 return;
             }
             _castOrigin = transform.position;
+            FaceWater(target);
             StartCoroutine(CastRoutine(target));
+        }
+
+        private void FaceWater(Vector3 target)
+        {
+            Vector3 dir = target - transform.position; dir.y = 0f;
+            if (dir.sqrMagnitude > 0.01f) LastTruck.PlayerMove.SetFacing(transform, Quaternion.LookRotation(dir));
         }
 
         private IEnumerator CastRoutine(Vector3 target)
         {
             _state = State.Casting;
+            LastTruck.HudToast.Show("찌를 던졌어요. 입질이 올 때까지 기다렸다가 왼쪽 클릭! (오른쪽 클릭: 그만두기)");
             EnsureBobber();
             Vector3 from = _rodTip != null ? _rodTip.position : transform.position + Vector3.up * 1.5f;
             _bobberRest = target + Vector3.up * 0.04f;
@@ -241,6 +266,7 @@ namespace CraftingSystem
         {
             _state = State.Bite;
             _timer = biteWindowSeconds;
+            LastTruck.HudToast.ShowOnScreen("입질이다! 지금 왼쪽 클릭!", biteWindowSeconds);
             _bigFish = Random.value < bigFishChance;
             _difficulty = _bigFish ? Random.Range(0.65f, 0.9f) : Random.Range(0.25f, 0.6f);
             SpawnSplash(_bobberRest, 0.35f);

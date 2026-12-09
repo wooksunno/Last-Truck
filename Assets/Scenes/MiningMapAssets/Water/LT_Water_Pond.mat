@@ -161,7 +161,7 @@ Material:
     - _BumpScale: 1
     - _CROSSPAN_INTERSECTIONOn: 1
     - _CausticsBrightness: 2
-    - _CausticsChromance: 1
+    - _CausticsChromance: 0
     - _CausticsDistortion: 0.047
     - _CausticsOn: 1
     - _CausticsSpeed: 0.1
@@ -263,7 +263,7 @@ Material:
     - _ReflectionStrength: 1
     - _Reflectivity: 1
     - _RefractionAmount: 0.05
-    - _RefractionChromaticAberration: 1
+    - _RefractionChromaticAberration: 0
     - _RefractionOn: 1
     - _RefractionStrength: 0.105
     - _RimRize: 1

@@ -66,9 +66,9 @@ public static class WeaponsToolsSetup
     {
         new Held { id = ItemIds.CopperDagger, path = KayKit + "dagger.prefab", scale = 1f },
         new Held { id = ItemIds.BattleAxe, path = KayKit + "axe_2handed.prefab", scale = 0.95f },
-        new Held { id = ItemIds.StoneAxe, path = Kenney + "tool-axe.fbx", scale = 3.6f },
+        new Held { id = ItemIds.StoneAxe, path = Kenney + "tool-axe.fbx", euler = new Vector3(0f, 180f, 0f), scale = 3.6f },
         new Held { id = ItemIds.IronAxe, path = Kenney + "tool-axe-upgraded.fbx", scale = 3.6f },
-        new Held { id = ItemIds.HerbHoe, path = Kenney + "tool-hoe.fbx", scale = 3.6f },
+        new Held { id = ItemIds.HerbHoe, path = Kenney + "tool-hoe.fbx", euler = new Vector3(0f, 180f, 0f), scale = 3.6f },
         new Held { id = ItemIds.Shotgun, path = KayKit + "shotgun.prefab", pos = new Vector3(0f, 0.03f, 0.05f), scale = 0.55f, gun = true, plusZ = true, casing = 2 },
         new Held { id = ItemIds.Crossbow, path = KayKit + "crossbow_2handed.prefab", pos = new Vector3(0f, 0.03f, 0.05f), scale = 0.55f, gun = true, plusZ = true },
     };
