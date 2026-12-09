@@ -1227,6 +1227,7 @@ namespace LastTruck.Networking
             buttons.Set(NetworkInputButton.Interact, KeyBindings.Held(GameAction.Interact));
             // 점프: 걸어 다닐 때만 (트럭 탑승 중 Space는 브레이크)
             buttons.Set(NetworkInputButton.Jump, seat < 0 && canMove && NetworkGameState.AllowPlayerControl && KeyBindings.Held(GameAction.Jump));
+            buttons.Set(NetworkInputButton.MoveLocked, seat < 0 && localMove != null && localMove.IsMovementBlocked);
             data.Buttons = buttons;
 
             input.Set(data);

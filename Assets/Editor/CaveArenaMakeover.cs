@@ -8,7 +8,7 @@ using UnityEngine;
 
 /// <summary>
 /// "숲 광산(ForestMine)" 둥근 동굴 광장을 "원시인들이 살던 야영지"로 꾸민다. (예전 버전은 룬 마법진/수정 제단이었다 → 게임과 안 맞아 교체)
-///  - 가운데: 돌로 두른 큰 모닥불 + 요리용 삼각대와 냄비 + 통나무 의자
+///  - 가운데: 둥글게 놓인 통나무 의자
 ///  - 둘레: 가죽 천막(티피) 8채, 토템 기둥과 선돌(원래 룬 기둥 10개 자리), 가죽 말리는 틀, 창 걸이, 뼈 무더기, 항아리/자루, 작은 화덕
 ///  - 벽: 손바닥 자국·사냥꾼·짐승을 그린 동굴 벽화
 ///  - 채집: 구리/철/금 광맥, 돌 무더기, 장작 더미, 말리는 가죽(젖은 가죽) — 바깥 둘레와 남북 통로
@@ -585,33 +585,10 @@ public static class CaveArenaMakeover
         Transform grp(string n) { var t = new GameObject(n).transform; t.SetParent(root, false); return t; }
         var lights = grp("Lights");
 
-        // 1) 가운데 큰 모닥불
+        // 1) 가운데 공터 (모닥불은 맵에서 모두 뺐다: 둘러앉는 통나무와 천장 조명만)
         var hearth = grp("Hearth");
         Claim(cg, 7.5f);
-        string[] ringRocks = { "PP_Rock_01", "PP_Rock_02", "PP_Rock_03" };
-        for (int i = 0; i < 12; i++)
-        {
-            float a = i * 30f;
-            Vector2 p = Polar(2.6f, a);
-            if (Ground(p.x, p.y, out Vector3 g)) Place(hearth, Pick(ringRocks), g, R(0f, 360f), R(0.32f, 0.42f), true);
-        }
-        Place(hearth, "PP_Campfire_01", cg, 0f, 2.1f, true);
-        Fx(hearth, "FX_Campfire_01", cg + Vector3.up * 0.1f, 1.45f);
-        Fx(hearth, "FX_Embers_01", cg + Vector3.up * 0.6f, 1.3f);
-        AddLight(lights, "BonfireLight", cg + Vector3.up * 2.2f, new Color(1f, 0.55f, 0.22f), 9f, 42f, 0.2f);
-        // 요리용 삼각대 + 냄비
-        {
-            var tri = Group(hearth, "CookTripod", cg, 20f);
-            Vector3 apex = new Vector3(0f, 3.4f, 0f);
-            for (int i = 0; i < 3; i++)
-            {
-                float a = (i * 120f) * Mathf.Deg2Rad;
-                Stick(tri, "Leg", new Vector3(Mathf.Cos(a) * 2.3f, 0f, Mathf.Sin(a) * 2.3f), apex + new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * -0.25f + Vector3.up * 0.4f, 0.11f, DarkWood);
-            }
-            Stick(tri, "Rope", apex, new Vector3(0f, 1.75f, 0f), 0.03f, Rope);
-            var pot = Place(tri, "SM_Gen_Prop_Pot_02", tri.TransformPoint(new Vector3(0f, 1.05f, 0f)), 0f, 2.0f, true);
-            if (pot == null) Prim(tri, PrimitiveType.Sphere, "Pot", new Vector3(0f, 1.4f, 0f), new Vector3(0.8f, 0.7f, 0.8f), Charcoal);
-        }
+        AddLight(lights, "BonfireLight", cg + Vector3.up * 8.2f, new Color(1f, 0.55f, 0.22f), 9f, 42f, 0.2f);
         // 통나무 의자
         for (int i = 0; i < 7; i++)
         {
@@ -669,13 +646,6 @@ public static class CaveArenaMakeover
             }
             return null;
         };
-        for (int i = 0; i < 3; i++)
-        {
-            var g = spot(28f, 36f, 2.5f); if (g == null) continue;
-            Place(life, "PP_Campfire_02", g.Value, R(0f, 360f), 1.6f, true);
-            Fx(life, "FX_Campfire_01", g.Value + Vector3.up * 0.05f, 0.7f);
-            AddLight(lights, "PitLight", g.Value + Vector3.up * 1.4f, new Color(1f, 0.58f, 0.26f), 3.5f, 18f, 0.22f);
-        }
         for (int i = 0; i < 4; i++) { var g = spot(14f, 32f, 1.8f); if (g != null) SpearRack(life, g.Value, Yaw(g.Value, Center) + 90f); }
         for (int i = 0; i < 6; i++) { var g = spot(14f, 44f, 1.4f); if (g != null) BonePile(life, g.Value); }
         string[] pots = { "SM_Gen_Prop_Pot_01", "SM_Gen_Prop_Pot_03", "SM_Gen_Prop_Pot_04", "SM_Gen_Prop_Pot_05", "SM_Gen_Prop_Sack_01", "SM_Gen_Prop_Sack_03", "SM_Gen_Prop_Sack_Stack_01" };
