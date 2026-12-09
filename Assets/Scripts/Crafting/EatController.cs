@@ -153,7 +153,9 @@ private void Update()
                 _holdTimer = 0f;
                 IsHolding = false;
                 HoldProgress01 = 0f;
-                _pressVetoed = true;
+                // 음식·회복류는 왼쪽 클릭을 계속 누르고 있으면 다음 것을 이어서 사용한다.
+                // 수리/강화 키트는 실수로 연달아 쓰지 않게 한 번 떼야 다시 쓴다.
+                _pressVetoed = kit;
             }
         }
 

@@ -236,6 +236,7 @@ namespace LastTruck.Networking
             _roomIsPrivate = isPrivate;
             _cachedHostNickname = PlayerProfile.Nickname;
             _hostPassword = isPrivate ? password : null;
+            _bannedDevices.Clear();   // 새 방: 추방 목록은 방마다 따로
             string roomCode = GenerateRoomCode();
             _roomCode = roomCode;
 
@@ -344,7 +345,8 @@ namespace LastTruck.Networking
                 {
                     // 호스트가 거절한 이유는 전달되지 않는다 → 상황으로 짐작해서 알려 준다.
                     bool rejoining = CanReconnect && sessionName == _lastSessionName;
-                    if (rejoining) message = "방장이 재접속을 받아 주지 않았습니다.\n(재접속 대기 시간이 지났거나, 내 캐릭터를 찾지 못했습니다)";
+                    if (WasKickedFrom(sessionName)) message = "방장이 내보낸 방이라 다시 들어갈 수 없어요.";
+                    else if (rejoining) message = "방장이 재접속을 받아 주지 않았습니다.\n(재접속 대기 시간이 지났거나, 내 캐릭터를 찾지 못했습니다)";
                     else if (!isPrivate) message = "들어갈 수 없는 방입니다.\n(이미 게임이 진행 중이거나 버전이 다릅니다)";
                 }
                 SystemUI.Alert("방 참가 실패", message);
@@ -582,6 +584,8 @@ namespace LastTruck.Networking
             _roomIsPrivate = false;
             _hostPassword = null;
             _gameOver = false;
+            _returningToRoom = false;
+            _waitingReturnToRoom = false;
             PlayerSpawnArea.Clear();
 
             if (SceneManager.GetActiveScene().name != menuSceneName)
@@ -609,6 +613,9 @@ namespace LastTruck.Networking
             LauncherState previous = _state;
             Debug.LogWarning($"[GameLauncher] 연결 끊김 ({previous}): {reasonForLog}");
 
+            // 방장이 나를 추방했다
+            if (HandleKickedDisconnect()) return;
+
             bool wasInSession = previous == LauncherState.InRoom
                                 || previous == LauncherState.StartingGame
                                 || previous == LauncherState.InGame;
@@ -617,9 +624,14 @@ namespace LastTruck.Networking
             if (_gameOver)
             {
                 _gameOver = false;
+                bool waited = _waitingReturnToRoom || _returningToRoom;
+                _waitingReturnToRoom = false;
+                _returningToRoom = false;
                 BeginOperation();
                 SetState(LauncherState.Leaving);
                 await ReturnToLobbyAsync();
+                // [방으로 돌아가기]를 누르고 기다리던 중에 방장이 나갔다
+                if (waited) SystemUI.Alert("방 닫힘", "방장이 방을 나가 방 목록으로 돌아왔어요.");
                 return;
             }
 
@@ -895,6 +907,14 @@ namespace LastTruck.Networking
                 return;
             }
 
+            // 방장이 추방한 기기는 다시 받지 않는다
+            if (IsBanned(ticket.DeviceId))
+            {
+                LogSession("접속 거절 (추방한 사람)");
+                request.Refuse();
+                return;
+            }
+
             if (!string.IsNullOrEmpty(_hostPassword) && ticket.Password != _hostPassword)
             {
                 LogSession("접속 거절 (비밀번호 틀림)");
@@ -1013,6 +1033,9 @@ namespace LastTruck.Networking
                 LogSession("새 방장: 게임 씬 등록 완료");
                 return;
             }
+
+            // 게임이 끝나고 방장이 [방으로 돌아가기]: 메뉴 씬이 다 불러와졌으면 대기실로
+            if (TryFinishReturnToRoom()) return;
 
             // 재접속(방장 변경 뒤 방) 등에서 게임 씬이 메뉴 위에 덧붙여(Additive) 불러와지는 경우가 있다
             // → 게임 씬을 활성 씬으로 만들고 메뉴 씬(대기실 화면/카메라)을 내린다.

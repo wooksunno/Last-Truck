@@ -403,14 +403,8 @@ namespace LastTruck.Networking
                 ? "트럭이 파괴되었습니다."
                 : "모든 플레이어가 기절했습니다.";
 
-            // 설정 창과 같은 디자인의 알림 (못 만들면 예전 팝업)
-            System.Action leave = () =>
-            {
-                GameLauncher current = GameLauncher.Instance;
-                if (current != null) current.LeaveAfterGameOver();
-            };
-            if (!LastTruck.SettingsMenu.ShowAlert("게임 오버", message, "방 목록으로", leave))
-                SystemUI.Alert("게임 오버", message, leave, "방 목록으로");
+            // 설정 창과 같은 디자인: [방 나가기] [방으로 돌아가기] (못 만들면 예전 팝업)
+            GameLauncher.ShowGameEndPopup("게임 오버", message, false);
         }
 
         #endregion

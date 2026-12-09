@@ -20,6 +20,7 @@ namespace CraftingSystem
         private const float Gravity = 22f;
         private const float ItemScale = 0.78f;     // 바닥에서 잘 보이도록 (예전 0.55는 풀숲에 묻혀 잘 안 보였다)
         private const float SpinSpeed = 70f;       // 초당 회전 각도
+        private const float DespawnSeconds = 300f; // 바닥에 떨어진 지 5분이 지나면 (표시 없이) 사라진다
 
         private ItemData _item;
         private int _count;
@@ -325,6 +326,12 @@ namespace CraftingSystem
 
         private void Update()
         {
+            if (!_picked && Time.time - _spawnTime >= DespawnSeconds)
+            {
+                Destroy(gameObject);
+                return;
+            }
+
             if (_flying)
                 StepFlight(Time.deltaTime);
             else

@@ -558,3 +558,36 @@ CSJ/feat(v5)의 UI Toolkit 로비(Kenney 스킨)를 새 디자인(녹슨 금속 
 - 처음 실행(저장된 닉네임 없음)이면 타이틀에서 닉네임 창. 닉네임 2~12자(`LobbyRules.NicknameMaxLength` 16 → 12).
 - 게임 후 메뉴로 돌아오면 타이틀을 건너뛰고 방 목록. 재접속 가능하면 그 방이 맨 위(초록) + 남은 시간 띠, 다른 방/방 만들기/코드 참가는 막히고 [다시 들어가기] / [재접속 포기].
 - 새로고침 = 로비 다시 접속(목록을 새로 받음).
+
+## 16. 방 관리 / 게임 후 방으로 / 조작 개선 (`HYH/feat(v3)` 위)
+
+### 16-1. 파일
+- `GameLauncher.Room.cs` (새 파일): 게임 후 방으로 돌아가기, 추방(+기기 ID 차단), 방장으로 설정(방 다시 만들기).
+- `LobbyPlayerEntry`: RPC `RPC_NotifyKicked`(→ 그 사람), `RPC_HostTransfer`(→ 모두), `RPC_ReturningToRoom`(→ 모두). `SessionTicket.NetProtocol` 14 → 15.
+- `SystemUI`: `ISystemUIView` 추가. `SystemUI.SetView/ClearView`로 등록된 화면이 있으면 uGUI 패널 대신 그 화면이 팝업/로딩을 그린다(큐/콜백은 그대로 SystemUI).
+- `UI/LobbyToolkitView.System.cs` (새 파일): 메뉴에서 ISystemUIView 구현(모달 + 로딩 판, Enter/Esc). `LobbyToolkitView.Room.cs`: 참가자 칸 우클릭 메뉴.
+- `SettingsMenu.ShowChoice / CloseAlert`: 게임 오버·엔딩 창 버튼 2개. `GameLauncher.ShowGameEndPopup`이 부른다(`NetworkGameState`, `StoryDirector`).
+
+### 16-2. 방으로 돌아가기 흐름
+1. 방장 [방으로 돌아가기] → `RPC_ReturningToRoom`(모두 로딩 창, 알림 창 닫기).
+2. 0.4초 뒤 방장: LobbyPlayerEntry를 뺀 네트워크 오브젝트 Despawn, 엔트리 `IsReady/GameStarting = false`, 세션 `PropInGame = 0`, `runner.LoadScene(Menu)`.
+3. 모두 `OnSceneLoadDone` → `TryFinishReturnToRoom()` → `InRoom`. 메뉴의 LobbyToolkitView는 상태가 InRoom이 되면 대기실 화면.
+- 참가자가 먼저 누르면 `_waitingReturnToRoom`(로딩 + [취소]=나가기). 방장이 나가면 `HandleUnexpectedDisconnect`의 게임 오버 분기에서 "방 닫힘" 알림.
+
+### 16-3. 추방 / 방장으로 설정
+- 추방: `DeviceIdOf` → `_bannedDevices`, `RPC_NotifyKicked` 뒤 0.3초 후 `runner.Disconnect`. `OnConnectRequest`에서 차단 기기 거절. 참가자는 `_kickedByHost`로 끊김 안내를 바꾸고, 다시 들어가려 하면 "방장이 내보낸 방".
+- 방장으로 설정: Fusion은 정한 사람에게 방장을 넘길 수 없다 → 방장이 새 세션 이름(GUID)과 제목/공개/비밀번호/코드/인원/추방 목록(최근 4개)을 `RPC_HostTransfer`로 알린다.
+  새 방장 = `BecomeTransferredHost`(러너 종료 → 같은 설정으로 Host 시작), 나머지(옛 방장은 1초 뒤) = `TransferJoin`(최대 25초 동안 1.5초마다 Client로 접속 시도). 실패하면 알림 후 방 목록.
+- 대기실 상태에서만 (게임 중 방장 변경은 기존 Host Migration).
+
+### 16-4. 그 밖의 수정
+- `/hp [이름] 숫자` (`DebugCommands.SetHp` → `NetworkHealth.HostSetHealth`: 0 = 기절, 기절 중 >0 = 그 체력으로 일어남).
+- 기절 중 채팅: `DownedUiHider`가 ChatHud 캔버스는 숨기지 않음.
+- 기절한 몸이 밀리지 않게: `NetworkPlayerMovement.FixedUpdateNetwork`에서 기절 + 땅 위면 `Move`를 부르지 않음(CharacterController.Move가 겹친 좀비에게서 몸을 빼내며 밀려났음).
+- 바닥 아이템 5분: `DroppedItem.DespawnSeconds = 300` (각자 화면의 로컬 오브젝트, Spawn 시각 기준).
+- 먹기 연속: `EatController` 다 먹은 뒤 `_pressVetoed = kit`(키트만 다시 눌러야 함).
+- 휠: `CameraWheelZoom.ZoomEnabled = false`(거리 고정, Cinemachine 휠 입력은 계속 끔), `PlayerInventory.UpdateWheel`(커서 잠김 + 창 없음일 때, 0.06초 안 같은 방향은 한 칸).
+- 공격 중 이동: `WeaponController.LockMovement`는 아무것도 안 함. 채집/수리 중 이동 막기: `PlayerMove.IsMovementBlocked`에 `PlayerInteract.IsHolding` 포함(멀티 입력에도 반영).
+- 트럭 창 닫은 뒤 커서: `PlayerMove.IsUIOpen`이 false가 되면 0.5초 동안 LateUpdate에서 잠금을 다시 확인(에디터에서 ESC가 잠금을 푸는 문제).
+- 음악 볼륨: `GameSettings`의 bgm/sfx는 `BgmDirector.Volume`/`Sfx.Volume`과 같은 값(읽기/적용/미리듣기 취소). 라벨 "배경음" → "음악".
+- 에디터 도구 `LastTruck > Character > 손에 든 아이템 미리보기`: 씬 (1000,0,1000)에 Explorer를 아이템 수만큼 세우고 Temp/HeldPreview에 앞/옆 사진 저장(들고 있는 방향 확인용, 저장하지 않으면 씬에 안 남음).

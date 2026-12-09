@@ -22,6 +22,7 @@ namespace LastTruck.Networking
     ///  /god [이름]                무적 켜기/끄기 (이름을 빼면 나)
     ///  /heal [이름|all]           체력 가득 (이름을 빼면 나)
     ///  /revive [이름|all]         기절한 사람 살리기
+    ///  /hp [이름] 숫자             체력 설정 (0 ~ 최대, 0 = 기절)
     ///  /truckhp [값|n%]           트럭 내구도 설정
     ///  /tp truck                  나를 트럭 옆으로
     ///  /tp 이름                   나를 그 사람 옆으로
@@ -32,7 +33,7 @@ namespace LastTruck.Networking
     {
         public const string HelpText =
             "명령: /day [일차], /night [회차], /time [초], /weather [맑음|안개|비|폭풍|눈|자동], /spawn [종류] [수], /killall, " +
-            "/god [이름], /heal [이름|all], /revive [이름|all], /truckhp [값|n%], /tp truck, /tp 이름, /tp 이름1 이름2, " +
+            "/god [이름], /heal [이름|all], /revive [이름|all], /hp [이름] <0~최대>, /truckhp [값|n%], /tp truck, /tp 이름, /tp 이름1 이름2, " +
             "/ending, /giveall [개수], /cleartruck, /speed [배수]";
 
         #region 자동완성 (채팅창이 쓴다)
@@ -49,6 +50,7 @@ namespace LastTruck.Networking
             new[] { "god", "[이름|truck]", "무적 켜기/끄기" },
             new[] { "heal", "[이름|all]", "체력 가득" },
             new[] { "revive", "[이름|all]", "기절한 사람 살리기" },
+            new[] { "hp", "[이름] <0~최대>", "체력 설정 (0 = 기절)" },
             new[] { "truckhp", "<값|n%>", "트럭 내구도 설정" },
             new[] { "tp", "<이름|truck> [이름|truck]", "순간이동" },
             new[] { "ending", "", "엔딩 바로 보기 (게임 끝)" },
@@ -105,6 +107,7 @@ namespace LastTruck.Networking
                 case "god": if (argIndex == 1) words = PlayerWords(true, false); break;
                 case "heal":
                 case "revive": if (argIndex == 1) words = PlayerWords(false, true); break;
+                case "hp": if (argIndex == 1) words = PlayerWords(false, false); break;
                 case "tp": if (argIndex <= 2) words = PlayerWords(true, false); break;
             }
             if (words == null) return list;
@@ -191,6 +194,8 @@ namespace LastTruck.Networking
                     return Heal(arg1, sender, senderRef);
                 case "revive":
                     return Revive(arg1, sender, senderRef);
+                case "hp":
+                    return SetHp(arg1, arg2, sender, senderRef);
                 case "truckhp":
                     return TruckHp(arg1, sender);
                 case "tp":
@@ -456,6 +461,44 @@ namespace LastTruck.Networking
                 n++;
             }
             return n == 0 ? "기절한 사람이 없어요." : $"[개발자] {sender}: 기절한 {n}명을 살렸습니다.";
+        }
+
+        private static string SetHp(string arg1, string arg2, string sender, PlayerRef senderRef)
+        {
+            const string usage = "사용법: /hp 숫자 (나) 또는 /hp 이름 숫자  예) /hp 30, /hp 도현 0 (0 = 기절)";
+            if (string.IsNullOrEmpty(arg1)) return usage;
+
+            // 인자가 하나면 내 체력, 둘이면 이름 + 숫자
+            string nameText = arg2 != null ? arg1 : null;
+            string valueText = arg2 ?? arg1;
+
+            NetworkPlayer target;
+            if (nameText == null)
+            {
+                target = NetworkPlayer.Find(senderRef) ?? NetworkPlayer.Local;
+                if (target == null) return "내 캐릭터를 찾지 못했습니다.";
+            }
+            else
+            {
+                target = FindPlayer(nameText, out _);
+                if (target == null) return NotFound(nameText);
+            }
+
+            NetworkHealth h = target.GetComponent<NetworkHealth>();
+            if (h == null || h.Object == null || !h.Object.IsValid) return $"{target.Nickname}님의 체력을 찾지 못했습니다.";
+            int max = Mathf.RoundToInt(h.Max);
+
+            if (!float.TryParse(valueText, out float value))
+                return $"'{valueText}'은(는) 숫자가 아니에요. {usage}";
+            if (value < 0f)
+                return $"체력은 0보다 작게 할 수 없어요. (0 ~ {max})";
+            if (value > h.Max + 0.001f)
+                return $"체력은 최대 체력({max})보다 크게 할 수 없어요. (0 ~ {max})";
+
+            h.HostSetHealth(value);
+            if (value <= 0f)
+                return $"[개발자] {sender}: {target.Nickname} 체력을 0으로 → 기절";
+            return $"[개발자] {sender}: {target.Nickname} 체력을 {Mathf.RoundToInt(value)} / {max}(으)로 바꿨습니다.";
         }
 
         private static string Teleport(string arg1, string arg2, string sender, PlayerRef senderRef)

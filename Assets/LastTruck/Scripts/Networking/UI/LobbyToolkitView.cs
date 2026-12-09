@@ -83,6 +83,7 @@ namespace LastTruck.Networking
         private void OnDestroy()
         {
             if (Instance == this) Instance = null;
+            UnregisterSystemView();
             if (_launcher != null)
             {
                 _launcher.StateChanged -= OnLauncherStateChanged;
@@ -94,6 +95,7 @@ namespace LastTruck.Networking
 
         private void Start()
         {
+            RegisterSystemView();   // 메뉴에 있는 동안 SystemUI 팝업/로딩은 이 화면이 그린다
             _launcher = GameLauncher.Instance;
             if (_launcher == null)
             {
@@ -132,6 +134,7 @@ namespace LastTruck.Networking
 
             if (Input.GetKeyDown(KeyCode.Escape) && !_captureJustEnded) HandleEscape();
             _captureJustEnded = false;
+            UpdateSystemWindows();   // HandleEscape 다음: 같은 Esc로 팝업을 닫고 설정 창까지 열지 않게
 
             if (_screen == MenuScreen.List) UpdateReconnectBanner();
             if (_screen == MenuScreen.Room)
@@ -150,6 +153,7 @@ namespace LastTruck.Networking
         {
             if (SystemUI.Instance != null && SystemUI.Instance.IsPopupVisible) return;   // 알림/확인 창이 떠 있으면 그 창이 먼저
             if (IsShown(_nickDim)) return;   // 처음 닉네임은 정해야 닫힌다
+            if (IsPlayerMenuOpen) { ClosePlayerMenu(); return; }
             if (IsShown(_settingsDim)) { CloseSettings(); return; }
             if (IsCharacterSelectOpen) { CloseCharacterSelect(); return; }
             if (IsShown(_creditsDim)) { Show(_creditsDim, false); return; }
@@ -192,6 +196,8 @@ namespace LastTruck.Networking
             BuildCharacterSelect();
             BuildSettingsWindow();
             BuildNicknamePopup();
+            BuildPlayerMenu();      // 방장 우클릭 메뉴
+            BuildSystemWindows();   // SystemUI 알림/확인/로딩 (맨 위)
 
             Show(_titleScreen, false);
             Show(_listScreen, false);

@@ -271,6 +271,35 @@ namespace LastTruck.Networking
             Current = Max;
         }
 
+        /// <summary>
+        /// 호스트 전용(개발자 명령 /hp): 체력을 value로 맞춘다 (0 ~ Max).
+        /// 0이면 쓰러진다(플레이어 = 기절), 기절한 플레이어에게 0보다 큰 값을 주면 그 체력으로 일어난다.
+        /// </summary>
+        public void HostSetHealth(float value)
+        {
+            if (!HasStateAuthority) return;
+            value = Mathf.Clamp(value, 0f, Max);
+
+            if (value <= 0f)
+            {
+                Current = 0f;
+                if (IsDead) return;
+                IsDead = true;
+                DespawnTimer = isPlayer ? TickTimer.None : TickTimer.CreateFromSeconds(Runner, Mathf.Max(0.05f, despawnDelay));
+                try { DiedOnHost?.Invoke(this); }
+                catch (Exception e) { Debug.LogException(e); }
+                return;
+            }
+
+            if (IsDead)
+            {
+                if (!isPlayer) return;
+                IsDead = false;
+                DespawnTimer = TickTimer.None;
+            }
+            Current = value;
+        }
+
         private void ApplyHeal(float amount)
         {
             if (!HasStateAuthority || IsDead) return;

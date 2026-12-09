@@ -89,8 +89,26 @@ namespace LastTruck
             get => _isUIOpen;
             set
             {
+                bool closing = _isUIOpen && !value;
                 _isUIOpen = value;
                 UpdateCursorState();
+                // 창을 닫은 직후 잠깐 동안 커서 잠금을 다시 확인한다 (ESC로 닫으면 에디터가 같은 프레임에 잠금을 풀어
+                // 좌클릭 한 번 할 때까지 포인터가 남아 있던 문제)
+                if (closing) _relockUntil = Time.unscaledTime + RelockSeconds;
+            }
+        }
+
+        private const float RelockSeconds = 0.5f;
+        private float _relockUntil;
+        private PlayerInteract _interact;
+
+        /// <summary>E를 꾹 눌러 채집/수리 중인가 (이동 불가).</summary>
+        private bool IsGathering
+        {
+            get
+            {
+                if (_interact == null) _interact = GetComponent<PlayerInteract>();
+                return _interact != null && _interact.isActiveAndEnabled && _interact.IsHolding;
             }
         }
 
@@ -118,7 +136,7 @@ namespace LastTruck
         public bool IsNetworkControlled => _networkControlled;
 
         /// <summary>이동 입력을 막아야 하는가 (UI가 열려 있거나 다른 스크립트가 잠금). 멀티플레이 입력에도 반영된다.</summary>
-        public bool IsMovementBlocked => _movementLocked || IsUIOpen || IsStunned;
+        public bool IsMovementBlocked => _movementLocked || IsUIOpen || IsStunned || IsGathering;
 
         private float _stunUntil;
         private Vector3 _knockVelocity;
@@ -441,6 +459,17 @@ namespace LastTruck
                     anim.SetBool("isFalling", false);
                 }
             }
+        }
+
+        private void LateUpdate()
+        {
+            if (_relockUntil <= 0f) return;
+            if (Time.unscaledTime > _relockUntil) { _relockUntil = 0f; return; }
+            if (_networkControlled && !IsLocalNetworkPlayer) return;
+            if (_isCursorUnlocked || _isUIOpen || _mapCursor) return;
+            if (SettingsMenu.IsOpen) return;
+            if (LastTruck.Networking.SystemUI.Instance != null && LastTruck.Networking.SystemUI.Instance.IsPopupVisible) return;
+            if (Cursor.lockState != CursorLockMode.Locked || Cursor.visible) UpdateCursorState();
         }
 
         /// <summary>

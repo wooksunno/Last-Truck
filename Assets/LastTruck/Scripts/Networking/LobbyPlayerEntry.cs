@@ -191,6 +191,34 @@ namespace LastTruck.Networking
             CharacterIndex = CharacterCatalog.SafeClamp(characterIndex);
         }
 
+        // ---- 호스트 -> 참가자 알림 (방 관리) ----
+
+        /// <summary>방장이 이 사람을 내보낸다 (곧 연결이 끊긴다).</summary>
+        [Rpc(RpcSources.StateAuthority, RpcTargets.InputAuthority)]
+        public void RPC_NotifyKicked()
+        {
+            GameLauncher launcher = GameLauncher.Instance;
+            if (launcher != null) launcher.OnKickedByHost();
+        }
+
+        /// <summary>방장이 newHost에게 방장을 넘긴다: newHost는 같은 설정으로 방을 다시 만들고, 나머지는 그 방으로 옮겨 간다.</summary>
+        [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+        public void RPC_HostTransfer(PlayerRef newHost, string sessionName, string title, NetworkBool isPrivate,
+            string password, string code, int maxPlayers, string bans)
+        {
+            if (HasStateAuthority) return;   // 방장 자신은 TransferHostTo에서 처리한다
+            GameLauncher launcher = GameLauncher.Instance;
+            if (launcher != null) launcher.OnHostTransferAnnounced(newHost, sessionName, title, isPrivate, password, code, maxPlayers, bans);
+        }
+
+        /// <summary>게임이 끝난 뒤 방장이 모두를 대기실로 데려간다 (로딩 창).</summary>
+        [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+        public void RPC_ReturningToRoom()
+        {
+            GameLauncher launcher = GameLauncher.Instance;
+            if (launcher != null) launcher.OnReturningToRoomAnnounced();
+        }
+
         /// <summary>이 PlayerRef의 엔트리 (없으면 null).</summary>
         public static LobbyPlayerEntry Find(PlayerRef player)
         {

@@ -7,6 +7,20 @@ using UnityEngine.UI;
 namespace LastTruck.Networking
 {
     /// <summary>
+    /// SystemUI의 팝업/로딩을 대신 그려 주는 화면 (메뉴 씬의 LobbyToolkitView가 새 디자인으로 그린다).
+    /// 등록돼 있으면 SystemUI는 예전 uGUI 패널을 숨기고 큐/콜백만 관리한다.
+    /// </summary>
+    public interface ISystemUIView
+    {
+        /// <summary>팝업 하나를 보여 준다. cancelLabel이 null이면 버튼 1개(알림).</summary>
+        void ShowPopup(string title, string message, string confirmLabel, string cancelLabel, Action onConfirm, Action onCancel);
+        void HidePopup();
+        /// <summary>로딩 창. onCancel이 null이면 취소 버튼이 없다.</summary>
+        void ShowLoading(string message, Action onCancel);
+        void HideLoading();
+    }
+
+    /// <summary>
     /// 씬이 바뀌어도 살아있는 공용 UI: 로딩 패널 + 팝업(큐).
     ///
     /// - 로딩 패널: 네트워크 요청을 보내고 완료 콜백이 올 때까지 화면 전체를 덮어서 추가 조작을 막는다.
@@ -57,8 +71,37 @@ namespace LastTruck.Networking
         private Action _loadingCancelAction;
         private bool _isDuplicate;
 
-        public bool IsLoadingVisible => loadingPanel != null && loadingPanel.activeSelf;
+        public bool IsLoadingVisible => _loadingVisible;
         public bool IsPopupVisible => _currentPopup != null;
+
+        private bool _loadingVisible;
+        private string _loadingMessage;
+
+        /// <summary>팝업/로딩을 그려 주는 새 디자인 화면 (없으면 예전 uGUI 패널).</summary>
+        public static ISystemUIView View { get; private set; }
+
+        /// <summary>새 디자인 화면을 등록한다. 지금 떠 있는 팝업/로딩도 그 화면으로 옮겨 그린다.</summary>
+        public static void SetView(ISystemUIView view)
+        {
+            View = view;
+            if (Instance != null) Instance.Rerender();
+        }
+
+        /// <summary>등록을 푼다 (그 화면이 사라질 때). 떠 있던 팝업/로딩은 예전 패널로 다시 그린다.</summary>
+        public static void ClearView(ISystemUIView view)
+        {
+            if (View != view) return;
+            View = null;
+            if (Instance != null) Instance.Rerender();
+        }
+
+        private void Rerender()
+        {
+            if (loadingPanel != null) loadingPanel.SetActive(false);
+            if (popupPanel != null) popupPanel.SetActive(false);
+            if (_loadingVisible) RenderLoading();
+            if (_currentPopup != null) RenderPopup(_currentPopup);
+        }
 
         private void Awake()
         {
@@ -103,15 +146,35 @@ namespace LastTruck.Networking
         public void ShowLoadingPanel(string message, Action onCancel = null)
         {
             _loadingCancelAction = onCancel;
-            loadingMessageText.text = message;
-            loadingCancelButton.gameObject.SetActive(onCancel != null);
+            _loadingMessage = message;
+            _loadingVisible = true;
+            RenderLoading();
+        }
+
+        private void RenderLoading()
+        {
+            if (View != null)
+            {
+                loadingPanel.SetActive(false);
+                try { View.ShowLoading(_loadingMessage, _loadingCancelAction != null ? OnLoadingCancelClicked : (Action)null); }
+                catch (Exception e) { Debug.LogException(e); }
+                return;
+            }
+            loadingMessageText.text = _loadingMessage;
+            loadingCancelButton.gameObject.SetActive(_loadingCancelAction != null);
             loadingPanel.SetActive(true);
         }
 
         public void HideLoadingPanel()
         {
             _loadingCancelAction = null;
+            _loadingVisible = false;
             loadingPanel.SetActive(false);
+            if (View != null)
+            {
+                try { View.HideLoading(); }
+                catch (Exception e) { Debug.LogException(e); }
+            }
         }
 
         private void OnLoadingCancelClicked()
@@ -119,6 +182,7 @@ namespace LastTruck.Networking
             Action cancel = _loadingCancelAction;
             _loadingCancelAction = null;
             loadingCancelButton.gameObject.SetActive(false); // 두 번 눌리지 않게
+            if (View != null && _loadingVisible) RenderLoading();   // 새 디자인 창도 취소 버튼을 숨긴다
             cancel?.Invoke();
         }
 
@@ -165,17 +229,41 @@ namespace LastTruck.Networking
             {
                 _currentPopup = null;
                 popupPanel.SetActive(false);
+                if (View != null)
+                {
+                    try { View.HidePopup(); }
+                    catch (Exception e) { Debug.LogException(e); }
+                }
                 return;
             }
 
             _currentPopup = _popupQueue.Dequeue();
-            bool twoButtons = _currentPopup.CancelLabel != null;
+            RenderPopup(_currentPopup);
+        }
 
-            popupTitleText.text = _currentPopup.Title;
-            popupMessageText.text = _currentPopup.Message;
-            popupConfirmLabel.text = _currentPopup.ConfirmLabel;
+        private void RenderPopup(PopupRequest request)
+        {
+            if (View != null)
+            {
+                popupPanel.SetActive(false);
+                // 버튼은 이 팝업이 아직 떠 있을 때만 듣는다 (두 번 눌러도 다음 팝업이 같이 닫히지 않게)
+                try
+                {
+                    View.ShowPopup(request.Title, request.Message, request.ConfirmLabel, request.CancelLabel,
+                        () => { if (_currentPopup == request) ClosePopup(true); },
+                        () => { if (_currentPopup == request) ClosePopup(false); });
+                }
+                catch (Exception e) { Debug.LogException(e); }
+                return;
+            }
+
+            bool twoButtons = request.CancelLabel != null;
+
+            popupTitleText.text = request.Title;
+            popupMessageText.text = request.Message;
+            popupConfirmLabel.text = request.ConfirmLabel;
             popupCancelButton.gameObject.SetActive(twoButtons);
-            if (twoButtons) popupCancelLabel.text = _currentPopup.CancelLabel;
+            if (twoButtons) popupCancelLabel.text = request.CancelLabel;
 
             SetButtonX(popupConfirmButton, twoButtons ? twoButtonOffsetX : 0f);
             SetButtonX(popupCancelButton, -twoButtonOffsetX);
@@ -280,6 +368,7 @@ namespace LastTruck.Networking
         private static void ResetStatics()
         {
             Instance = null;
+            View = null;
         }
 
         #endregion
