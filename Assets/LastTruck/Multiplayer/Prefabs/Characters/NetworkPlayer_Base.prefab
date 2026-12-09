@@ -162,8 +162,8 @@ MonoBehaviour:
   jumpImpulse: 7.4
   jumpGravity: -28
   jumpStateName: Jumping Up
-  moveAcceleration: 60
-  moveDeceleration: 75
+  moveAcceleration: 38
+  moveDeceleration: 36
   _IsWalking:
     RawValue: 0
   _ArmorTier: 0

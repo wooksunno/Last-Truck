@@ -7,7 +7,7 @@ namespace LastTruck
 {
     /// <summary>
     /// M 키로 여는 전체 지도 (UI Toolkit, 오버레이 패널).
-    ///  - 처음부터 지도 윤곽이 어둡게 다 보이고, 가 본 곳은 밝아진다 (WorldMapData 탐색 기록).
+    ///  - 처음부터 탐사할 수 있는 곳의 윤곽이 어둡게 보이고(못 가는 곳은 검은색), 가 본 곳은 밝아진다 (WorldMapData 탐색 기록).
     ///  - 오른쪽 패널: 지도에 표시할 것 고르기(미니맵과 같은 설정 MinimapFilter) + 범례.
     ///  - 동굴 천장·땅 아래에 묻힌 자원은 테두리 마름모 + ▼ 표시로 "지하"임을 알려 준다 (마우스를 올리면 깊이).
     ///  - 드래그로 이동, 휠로 확대/축소, M/Esc로 닫기. 여는 동안 캐릭터는 멈추고 커서가 풀린다 (설정 창과 같은 방식).
@@ -196,7 +196,7 @@ namespace LastTruck
             _viewport = new VisualElement();
             _viewport.style.flexGrow = 1;
             _viewport.style.overflow = Overflow.Hidden;
-            _viewport.style.backgroundColor = new Color(0.07f, 0.08f, 0.12f, 1f);
+            _viewport.style.backgroundColor = Color.black;   // 지도 밖도 못 가는 곳과 같은 검은색
             Round(_viewport, 18f);
             Border(_viewport, 3f, new Color(0.84f, 0.75f, 0.55f, 0.85f));
             body.Add(_viewport);

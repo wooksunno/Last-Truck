@@ -217,9 +217,16 @@ private void UpdateTruckArrow()
                 if (node == null)
                     continue;
 
+                // 먼 노드는 위치만 보고 바로 거른다. 예전에는 맵 전체 노드마다 렌더러부터 찾아서 0.4초마다 화면이 10ms씩 멈칫했다.
+                Vector3 delta = node.transform.position - _player.position;
+                if (_view != null && Mathf.Abs(delta.y) > SameLevelHeight)
+                    continue;   // 높이가 다른 곳(발밑 동굴, 절벽 위)은 미니맵에 안 보인다
+                delta.y = 0f;
+                if (delta.sqrMagnitude > viewRadiusWorld * viewRadiusWorld)
+                    continue;
+
                 // 대부분의 자원 노드는 모델(렌더러)이 자식에 있다 (예전에는 자기 자신만 봐서 점이 거의 안 찍혔다)
-                Renderer renderer = node.GetComponent<Renderer>();
-                if (renderer == null) renderer = node.GetComponentInChildren<Renderer>();
+                if (!node.TryGetComponent(out Renderer renderer)) renderer = node.GetComponentInChildren<Renderer>();
                 if (renderer == null || !renderer.enabled || !renderer.gameObject.activeInHierarchy)
                     continue;
                 if (node is SpecialResourceNode special && special.IsDepleted)
@@ -230,13 +237,6 @@ private void UpdateTruckArrow()
                 if (!MinimapFilter.IsOn(category))
                     continue;   // 미니맵 표시 설정에서 끈 분류
 
-                Vector3 delta = node.transform.position - _player.position;
-                if (_view != null && Mathf.Abs(delta.y) > SameLevelHeight)
-                    continue;   // 높이가 다른 곳(발밑 동굴, 절벽 위)은 미니맵에 안 보인다
-                delta.y = 0f;
-                float dist = delta.magnitude;
-                if (dist > viewRadiusWorld)
-                    continue;
                 if (_view != null && !LastTruck.WorldMapData.IsExplored(node.transform.position))
                     continue;   // 아직 안 가 본 곳 (지도와 같은 규칙)
 

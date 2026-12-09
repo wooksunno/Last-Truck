@@ -76,11 +76,24 @@ namespace LastTruck
             _terrain.Add(terrainMap);
             _map.Add(_terrain);
 
-            // 지도 그림(위에서 찍은 실제 땅 색)이 시작 지역처럼 짙은 흙빛이면 어둡게 보여서, 옅은 밝은 막을 한 겹 얹는다
+            // 지도 그림(위에서 찍은 실제 땅 색)이 시작 지역처럼 짙은 흙빛이면 어둡게 보여서, 옅은 밝은 막을 한 겹 얹는다.
+            // 못 가는 곳은 검은색 그대로 두려고 갈 수 있는 곳 모양(MaskTexture)으로만 얹는다.
             var brighten = new VisualElement { pickingMode = PickingMode.Ignore };
             FillParent(brighten);
-            brighten.style.backgroundColor = new Color(1f, 0.97f, 0.9f, 0.14f);
-            _map.Add(brighten);
+            var brightColor = new Color(1f, 0.97f, 0.9f, 0.14f);
+            Texture2D mask = WorldMapData.MaskTexture;
+            if (mask != null)
+            {
+                brighten.style.backgroundImage = new StyleBackground(mask);
+                brighten.style.unityBackgroundImageTintColor = brightColor;
+                brighten.style.unityBackgroundScaleMode = ScaleMode.StretchToFill;
+                _terrain.Add(brighten);
+            }
+            else
+            {
+                brighten.style.backgroundColor = brightColor;
+                _map.Add(brighten);
+            }
 
             // 가장자리만 살짝 어둡게 (지도가 둥근 테 안으로 자연스럽게 스며들게). 가운데는 그대로 밝다
             var vignette = new VisualElement { pickingMode = PickingMode.Ignore };
