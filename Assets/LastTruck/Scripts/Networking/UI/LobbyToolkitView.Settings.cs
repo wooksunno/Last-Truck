@@ -97,7 +97,7 @@ namespace LastTruck.Networking
             var page = Box(null);
             page.Add(SliderRow("전체 볼륨", out _masterSlider, out _masterValue));
             page.Add(SliderRow("효과음", out _sfxSlider, out _sfxValue));
-            page.Add(SliderRow("배경음", out _bgmSlider, out _bgmValue));
+            page.Add(SliderRow("음악", out _bgmSlider, out _bgmValue));
             foreach (Slider s in new[] { _masterSlider, _sfxSlider, _bgmSlider })
                 s.RegisterValueChangedCallback(_ => OnVolumeChanged());
             return page;

@@ -329,6 +329,16 @@ namespace LastTruck.Networking
             float waterDepth = WaterSurfaces.Depth(transform.position, out float waterSurfaceY);
             IsSwimming = IsSwimming ? waterDepth > swimExitDepth : waterDepth > swimEnterDepth;
 
+            // 쓰러져(기절해) 땅에 누워 있으면 움직이지 않는다: CharacterController.Move는 겹친 콜라이더에서 몸을 빼내므로
+            // 좀비가 몸 위로 걸어오면 시체가 밀려났다. 땅에 닿아 있는 동안은 Move를 부르지 않고 그 자리에 둔다.
+            if (_health != null && _health.IsDead && !IsSwimming && _controller.Grounded)
+            {
+                MoveVel = Vector3.zero;
+                _controller.Velocity = Vector3.zero;
+                IsWalking = false;
+                return;
+            }
+
             if (!hasInput || !CanControl)
             {
                 // 입력이 없거나(참가자 로딩 중 등) 조작할 수 없는 상태: 중력만 적용하고 멈춰 세운다 (물속이면 떠 있는다).

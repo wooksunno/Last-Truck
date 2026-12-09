@@ -19,6 +19,12 @@ namespace LastTruck
     /// </summary>
     public class CameraWheelZoom : MonoBehaviour
     {
+        /// <summary>
+        /// 휠 줌을 쓸지. 지금은 휠을 핫바 슬롯 바꾸기(PlayerInventory)에 쓰므로 끈다:
+        /// 카메라 거리는 시작 거리(가장 멀리)로 고정되고, Cinemachine의 휠 입력도 계속 꺼 둔다.
+        /// </summary>
+        public static bool ZoomEnabled = false;
+
         [Tooltip("최소 ~ 최대 줌을 몇 칸에 오가는지 (작을수록 조금만 돌려도 크게 변함)")]
         [SerializeField] private int stepsFullRange = 3;
         [Tooltip("같은 방향 휠 입력을 한 칸으로 묶는 시간(초)")]
@@ -69,7 +75,7 @@ namespace LastTruck
             }
 
             // UI가 떠서 커서가 풀려 있으면 줌하지 않는다 (UI 스크롤과 겹치지 않게)
-            bool canZoom = Cursor.lockState == CursorLockMode.Locked;
+            bool canZoom = ZoomEnabled && Cursor.lockState == CursorLockMode.Locked;
             int dir = canZoom ? ReadWheelDirection() : 0;
             if (dir != 0)
             {
@@ -89,7 +95,8 @@ namespace LastTruck
             axis.Value = Mathf.Lerp(axis.Value, _target, t);
         }
 
-        private static int ReadWheelDirection()
+        /// <summary>이번 프레임 휠 방향: 위 = 1, 아래 = -1, 없음 = 0 (마우스마다 다른 값 크기는 버린다).</summary>
+        public static int ReadWheelDirection()
         {
             float y = 0f;
 #if ENABLE_INPUT_SYSTEM

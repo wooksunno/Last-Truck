@@ -40,6 +40,8 @@ namespace LastTruck.Networking
                 if (keepRoot != null && c.transform.IsChildOf(keepRoot)) continue;
                 // 시스템 창(게임 오버, ESC 나가기 확인, 로딩)은 쓰러져 있어도 보여야 한다
                 if (SystemUI.Instance != null && c.transform.IsChildOf(SystemUI.Instance.transform)) continue;
+                // 채팅은 쓰러져 있어도 쓸 수 있어야 한다 (/revive 같은 명령어도)
+                if (c.GetComponentInParent<ChatHud>() != null) continue;
                 c.enabled = false;
                 HiddenCanvases.Add(c);
             }

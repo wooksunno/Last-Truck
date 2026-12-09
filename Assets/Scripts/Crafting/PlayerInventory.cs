@@ -24,6 +24,9 @@ namespace CraftingSystem
         [SerializeField] private ItemStackInventory inventory = new ItemStackInventory();
 
         private const int HotkeySlotCount = 8;   // 퀵슬롯 1~8 (키는 설정 창 [조작키])
+        private const float WheelNotchSeconds = 0.06f;   // 고해상도 휠: 한 칸이 여러 번에 나뉘어 들어오는 것을 한 칸으로 묶는다
+        private float _lastWheelTime = -10f;
+        private int _lastWheelDir;
 
         public int MaxSlots => maxSlots;
 
@@ -108,9 +111,29 @@ namespace CraftingSystem
                 }
             }
 
+            // 마우스 휠: 아래 = 다음 칸, 위 = 이전 칸 (끝에서 처음으로 돌아간다).
+            // 커서가 풀려 있으면(지도/트럭 창/채팅 등 UI) 휠은 그 UI가 쓴다.
+            if (!uiOpen && Cursor.lockState == CursorLockMode.Locked)
+                UpdateWheel();
+
             // Q: 든 아이템 1개 버리기, Ctrl+Q(또는 Shift+Q): 든 칸 전부 버리기
             if (!uiOpen && Input.GetKeyDown(KeyCode.Q))
                 DropSelected(ctrl || Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift));
+        }
+
+        private void UpdateWheel()
+        {
+            int dir = LastTruck.CameraWheelZoom.ReadWheelDirection();
+            if (dir == 0 || maxSlots <= 0) return;
+
+            bool sameNotch = dir == _lastWheelDir && Time.unscaledTime - _lastWheelTime < WheelNotchSeconds;
+            if (sameNotch) return;
+            _lastWheelDir = dir;
+            _lastWheelTime = Time.unscaledTime;
+
+            int step = dir < 0 ? 1 : -1;
+            int current = Mathf.Clamp(SelectedSlotIndex, 0, maxSlots - 1);
+            SelectSlot(((current + step) % maxSlots + maxSlots) % maxSlots);
         }
 
         /// <summary>두 칸의 아이템을 서로 바꾼다 (빈 칸이면 이동, 같은 아이템이면 합친다).</summary>

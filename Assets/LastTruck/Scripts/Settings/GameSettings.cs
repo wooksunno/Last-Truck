@@ -44,7 +44,13 @@ public static class GameSettings
         get
         {
             if (!_current.HasValue) _current = Load();
-            return _current.Value;
+            if (_preview.HasValue) return _current.Value;   // 미리듣기 중에는 BgmDirector/Sfx에 미리듣기 값이 들어가 있다
+            // 음악/효과음 볼륨의 진짜 값은 BgmDirector/Sfx가 가진다 (게임 안 설정 창이 그쪽을 바로 바꾸기도 한다)
+            Values v = _current.Value;
+            v.bgm = LastTruck.Audio.BgmDirector.Volume;
+            v.sfx = LastTruck.Audio.Sfx.Volume;
+            _current = v;
+            return v;
         }
     }
 
@@ -56,8 +62,8 @@ public static class GameSettings
         return new Values
         {
             master = 1f,
-            sfx = 0.8f,
-            bgm = 0.6f,
+            sfx = 0.8f,    // Sfx.Volume 기본값과 같게
+            bgm = 0.3f,    // BgmDirector.Volume 기본값과 같게
             width = Screen.currentResolution.width > 0 ? Screen.currentResolution.width : 1920,
             height = Screen.currentResolution.height > 0 ? Screen.currentResolution.height : 1080,
             mode = FullScreenMode.FullScreenWindow,
@@ -73,8 +79,8 @@ public static class GameSettings
         return new Values
         {
             master = Mathf.Clamp01(PlayerPrefs.GetFloat(P + "Master", d.master)),
-            sfx = Mathf.Clamp01(PlayerPrefs.GetFloat(P + "Sfx", d.sfx)),
-            bgm = Mathf.Clamp01(PlayerPrefs.GetFloat(P + "Bgm", d.bgm)),
+            sfx = LastTruck.Audio.Sfx.Volume,              // 저장 위치: "sfx_volume" (Sfx)
+            bgm = LastTruck.Audio.BgmDirector.Volume,      // 저장 위치: "bgm_volume" (BgmDirector)
             width = Mathf.Max(320, PlayerPrefs.GetInt(P + "Width", d.width)),
             height = Mathf.Max(240, PlayerPrefs.GetInt(P + "Height", d.height)),
             mode = (FullScreenMode)Mathf.Clamp(PlayerPrefs.GetInt(P + "Mode", (int)d.mode), 0, 3),
@@ -115,9 +121,11 @@ public static class GameSettings
     public static void Commit(Values v)
     {
         Values before = Current;
+        _preview = null;
+        _beforePreview = null;
         _current = v;
+        ApplyAudio(v);   // BgmDirector/Sfx 볼륨 키도 여기서 바뀌므로 저장(Save → PlayerPrefs.Save)보다 먼저
         Save(v);
-        ApplyAudio(v);
         bool displayChanged = before.width != v.width || before.height != v.height || before.mode != v.mode
                               || before.quality != v.quality || before.fpsLimit != v.fpsLimit || before.vsync != v.vsync;
         if (displayChanged) ApplyDisplay(v, !IsTestWindow);
@@ -127,7 +135,8 @@ public static class GameSettings
     /// <summary>설정 창에서 슬라이더를 움직이는 동안 저장하지 않고 소리만 미리 들려준다.</summary>
     public static void PreviewAudio(float master, float sfx, float bgm)
     {
-        Values v = Current;
+        if (!_preview.HasValue) _beforePreview = Current;
+        Values v = _beforePreview ?? Current;
         v.master = master;
         v.sfx = sfx;
         v.bgm = bgm;
@@ -138,11 +147,15 @@ public static class GameSettings
     /// <summary>미리듣기를 취소하고 저장된 볼륨으로 되돌린다.</summary>
     public static void CancelPreview()
     {
+        Values restore = _beforePreview ?? _current ?? Load();
+        _beforePreview = null;
         _preview = null;
-        ApplyAudio(Current);
+        _current = restore;
+        ApplyAudio(restore);
     }
 
     private static Values? _preview;
+    private static Values? _beforePreview;   // 미리듣기를 시작하기 직전의 저장된 값 (취소하면 이 값으로)
 
     /// <summary>AudioChannel이 읽는 지금 볼륨 (미리듣기 중이면 미리듣기 값).</summary>
     public static float ChannelVolume(AudioChannel.Kind kind)
@@ -154,6 +167,10 @@ public static class GameSettings
     private static void ApplyAudio(Values v)
     {
         AudioListener.volume = Mathf.Clamp01(v.master);
+        // 메뉴/게임 음악은 BgmDirector가, 효과음은 Sfx가 튼다: 그쪽 볼륨도 같이 바꿔야 실제로 소리가 바뀐다
+        // (예전에는 AudioChannel만 바꿔서 메뉴 설정 창에서 배경음을 0으로 해도 음악이 계속 났다)
+        LastTruck.Audio.BgmDirector.Volume = v.bgm;
+        LastTruck.Audio.Sfx.Volume = v.sfx;
         AudioChannel.RefreshAll();
     }
 

@@ -6,7 +6,7 @@ namespace LastTruck
 {
     /// <summary>
     /// ESC 설정 메뉴 (UI Toolkit). 게임 중 ESC → 이 창 → 다시 ESC 또는 [계속하기]로 닫는다.
-    ///  - 배경음 / 효과음 크기 (BgmDirector.Volume, Audio.Sfx.Volume — 각자 PlayerPrefs에 저장된다)
+    ///  - 음악 / 효과음 크기 (BgmDirector.Volume, Audio.Sfx.Volume — 각자 PlayerPrefs에 저장된다)
     ///  - 마우스 감도 (카메라 회전 입력 배율, PlayerPrefs "mouse_sens")
     ///  - 화면 모드 (전체 화면 / 창 모드), 해상도
     ///  - [게임 나가기]: 같은 창 안에서 나가기 확인 패널을 보여 준다 (설정 창과 같은 디자인, 메뉴가 열린 상태라 커서/카메라 잠금도 그대로).
@@ -200,7 +200,7 @@ namespace LastTruck
             _panel.Add(title);
 
             _panel.Add(SectionLabel("소리"));
-            _bgm = AddSliderRow("배경음", v => LastTruck.Audio.BgmDirector.Volume = v);
+            _bgm = AddSliderRow("음악", v => LastTruck.Audio.BgmDirector.Volume = v);
             _sfx = AddSliderRow("효과음", v => { LastTruck.Audio.Sfx.Volume = v; LastTruck.Audio.Sfx.Play("ui_click", 0.8f, 1f, 0.12f); });
 
             _panel.Add(SectionLabel("조작"));
@@ -369,6 +369,50 @@ namespace LastTruck
             menu._root.BringToFront();
             LastTruck.Audio.Sfx.Play("ui_open", 0.6f, 1f, 0.1f);
             return true;
+        }
+
+        /// <summary>
+        /// ShowAlert와 같은 디자인에 버튼 2개 (왼쪽 / 오른쪽 = 강조). 게임 오버/엔딩의 [방 나가기] [방으로 돌아가기].
+        /// 창을 만들 수 없으면 false (호출한 쪽이 예전 팝업을 쓴다).
+        /// </summary>
+        public static bool ShowChoice(string title, string message, string leftText, System.Action onLeft,
+            string rightText, System.Action onRight, bool success = false)
+        {
+            Ensure();
+            SettingsMenu menu = _instance;
+            if (!menu._built) menu.Build();
+            if (!menu._built) return false;
+
+            menu._open = true;
+            menu._alertMode = true;
+            menu._root.style.display = DisplayStyle.Flex;
+            SetPlayerUiOpen(true);
+            UnityEngine.Cursor.lockState = CursorLockMode.None;
+            UnityEngine.Cursor.visible = true;
+
+            Color color = success ? new Color(0.6f, 0.92f, 0.5f) : new Color(1f, 0.45f, 0.36f);
+            menu.SetDialog(title, color, message, null);
+            menu._confirmButtons.Add(menu.MakeButton(leftText, 240, false, () =>
+            {
+                menu.HideKeepCursorFree();
+                onLeft?.Invoke();
+            }));
+            menu._confirmButtons.Add(menu.MakeButton(rightText, 300, true, () =>
+            {
+                menu.HideKeepCursorFree();
+                onRight?.Invoke();
+            }));
+            menu.ShowConfirm(true);
+            menu._root.BringToFront();
+            LastTruck.Audio.Sfx.Play("ui_open", 0.6f, 1f, 0.1f);
+            return true;
+        }
+
+        /// <summary>ShowAlert/ShowChoice로 띄운 알림 창을 버튼 콜백 없이 닫는다 (방장이 모두를 방으로 데려갈 때).</summary>
+        public static void CloseAlert()
+        {
+            if (_instance == null || !_instance._alertMode) return;
+            _instance.HideKeepCursorFree();
         }
 
         #endregion

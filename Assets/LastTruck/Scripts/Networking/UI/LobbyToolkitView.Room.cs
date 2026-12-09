@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using Fusion;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -9,6 +10,7 @@ namespace LastTruck.Networking
     /// LobbyToolkitView: 대기실 화면.
     ///  - 왼쪽: 방 이름(방장은 눌러서 입력칸으로 바꾸기 → Enter/다른 곳 클릭 때 저장, Esc 취소), 공개/인원, 참가자 4칸
     ///  - 오른쪽: 방 코드 + 복사, 비밀번호(비공개 방만) + 복사, 캐릭터 변경 / 아래쪽에 방 나가기 + 게임 시작(방장)·준비(참가자)
+    ///  - 방장: 참가자 칸을 우클릭하면 떠 있는 메뉴 [방장으로 설정] [추방]
     /// </summary>
     public partial class LobbyToolkitView
     {
@@ -26,6 +28,8 @@ namespace LastTruck.Networking
         {
             public VisualElement root, filled, empty, portrait;
             public Label name, host, character, pill;
+            public PlayerRef owner;      // 지금 이 칸에 있는 사람
+            public bool isHost, isLocal;
         }
 
         private VisualElement BuildRoomScreen()
@@ -144,6 +148,12 @@ namespace LastTruck.Networking
             s.pill = L("", "mn-pill", FontKind.Heavy);
             s.filled.Add(s.pill);
             s.root.Add(s.filled);
+            s.filled.RegisterCallback<PointerDownEvent>(e =>
+            {
+                if (e.button != 1) return;   // 우클릭
+                OpenPlayerMenu(s, e.position);
+                e.StopPropagation();
+            });
 
             s.empty = Box("mn-slot");
             s.empty.AddToClassList("mn-slot--empty");
@@ -200,6 +210,9 @@ namespace LastTruck.Networking
 
                 LobbyPlayerEntry e = entries[i];
                 bool host = e.IsHost, ready = e.IsReady;
+                s.owner = e.Owner;
+                s.isHost = host;
+                s.isLocal = e.IsLocal;
                 string safeName = Plain(e.DisplayName);
                 s.name.text = e.IsLocal ? $"{safeName} <color=#E8A14A>(나)</color>" : safeName;
                 Show(s.host, host);
@@ -211,6 +224,7 @@ namespace LastTruck.Networking
             }
 
             bool canInteract = _launcher.State == LauncherState.InRoom;
+            if (IsShown(_ctxLayer) && (!isHost || !canInteract || entries.All(x => x.Owner != _ctxTarget))) ClosePlayerMenu();
             Show(_startBtn, isHost);
             Show(_readyBtn, !isHost);
             _leaveBtn.SetEnabled(canInteract);
@@ -257,6 +271,82 @@ namespace LastTruck.Networking
             LobbyPlayerEntry local = LobbyPlayerEntry.Local;
             if (local == null || local.IsHost || _launcher == null) return;
             _launcher.SetLocalReady(!local.IsReady);
+        }
+
+        #endregion
+
+        #region 방장 메뉴 (참가자 우클릭: 방장으로 설정 / 추방)
+
+        private VisualElement _ctxLayer, _ctxMenu;
+        private Label _ctxName;
+        private PlayerRef _ctxTarget;
+        private string _ctxTargetName;
+
+        private void BuildPlayerMenu()
+        {
+            // 화면 전체를 덮는 투명한 층: 메뉴 바깥을 누르면 닫힌다
+            _ctxLayer = Box("mn-ctx-layer");
+            _ctxLayer.RegisterCallback<PointerDownEvent>(e =>
+            {
+                if (e.target == _ctxLayer) ClosePlayerMenu();
+            });
+            _ctxMenu = Plate("mn-ctx");
+            _ctxName = L(string.Empty, "mn-ctx-name", FontKind.Heavy);
+            _ctxMenu.Add(_ctxName);
+            _ctxMenu.Add(Btn("방장으로 설정", ConfirmTransferHost, "primary"));
+            _ctxMenu.Add(Btn("추방", ConfirmKick, "red"));
+            _ctxLayer.Add(_ctxMenu);
+            _root.Add(_ctxLayer);
+            Show(_ctxLayer, false);
+        }
+
+        private bool IsPlayerMenuOpen => IsShown(_ctxLayer);
+
+        private void OpenPlayerMenu(SlotUi slot, Vector2 panelPosition)
+        {
+            if (_launcher == null || !_launcher.IsHost || _launcher.State != LauncherState.InRoom) return;
+            if (slot.isLocal || slot.isHost || _ctxLayer == null) return;
+            if (_renaming) EndRename(true);
+
+            LobbyPlayerEntry entry = LobbyPlayerEntry.Find(slot.owner);
+            if (entry == null || !entry.IsAlive) return;
+            _ctxTarget = slot.owner;
+            _ctxTargetName = entry.DisplayName;
+            _ctxName.text = Plain(_ctxTargetName);
+
+            // 누른 곳 오른쪽 아래에 띄우되 화면 밖으로 나가지 않게
+            Vector2 p = _root.WorldToLocal(panelPosition);
+            Rect area = _root.contentRect;
+            const float w = 240f, h = 190f;
+            p.x = Mathf.Clamp(p.x, 8f, Mathf.Max(8f, area.width - w - 8f));
+            p.y = Mathf.Clamp(p.y, 8f, Mathf.Max(8f, area.height - h - 8f));
+            _ctxMenu.style.left = p.x;
+            _ctxMenu.style.top = p.y;
+
+            Show(_ctxLayer, true);
+            _ctxLayer.BringToFront();
+        }
+
+        private void ClosePlayerMenu() => Show(_ctxLayer, false);
+
+        private void ConfirmTransferHost()
+        {
+            ClosePlayerMenu();
+            PlayerRef target = _ctxTarget;
+            string name = Plain(_ctxTargetName);
+            SystemUI.Confirm("방장으로 설정",
+                $"{name}님을 방장으로 설정할까요?\n새 방장이 방을 다시 만들고 모두 옮겨 가요. (잠깐 멈춰요)",
+                () => { if (_launcher != null) _launcher.TransferHostTo(target); }, null, "방장으로 설정", "취소");
+        }
+
+        private void ConfirmKick()
+        {
+            ClosePlayerMenu();
+            PlayerRef target = _ctxTarget;
+            string name = Plain(_ctxTargetName);
+            SystemUI.Confirm("추방",
+                $"{name}님을 방에서 내보낼까요?\n추방된 사람은 이 방에 다시 들어올 수 없어요.",
+                () => { if (_launcher != null) _launcher.KickPlayer(target); }, null, "추방", "취소");
         }
 
         #endregion

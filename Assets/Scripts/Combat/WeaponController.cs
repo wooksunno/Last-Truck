@@ -2218,10 +2218,12 @@ namespace Combat
             return nearest;
         }
 
+        /// <summary>
+        /// (예전) 공격하는 동안 이동을 막던 곳. 지금은 공격(근접/총/도구 휘두르기) 중에도 계속 움직일 수 있게 아무것도 하지 않는다.
+        /// 점프하며 공격해도 속도가 0이 되지 않는다. 채집(E 꾹)은 PlayerMove.IsMovementBlocked가 따로 막는다.
+        /// </summary>
         private void LockMovement(bool locked)
         {
-            if (_playerMove != null)
-                _playerMove.SetMovementLocked(locked);
         }
 
         /// <summary>
